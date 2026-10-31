@@ -45,11 +45,31 @@
     "界面 px"常量（胶囊 28px、手柄命中 16px）参与画布计算必须 `/ viewScale`。详见 `AGENTS.md §5`。
 
 **同步与环境**
-15. 安装副本 `qml/specialmode/ShapeMenu.qml` 里有用户手改的 `chipRow.spacing: 0`（源是 `3`）→ 同步必须**字节级等长替换**保留；不要用 `Set-Content -Encoding UTF8`（加 BOM / 改行尾）。
+15. 安装副本同步：`main.py` / `qml/**` 直接 `Copy-Item` 覆盖即可（**已无例外文件**；
+    `ShapeMenu.qml` 的 `chipRow.spacing` 已定稿为 `0` 并写进源码）。不要用 `Set-Content -Encoding UTF8`
+    写 QML（会加 BOM / 改行尾）；要改就改源码再整体同步。
 16. 用户会**直接改安装副本**里的 QML（微调像素）→ 开工前先对比源与副本，必要时先把副本回灌到工作区再改。
    2026-10-31 已把副本里的两处手改回灌回源码（`EraserMenu.qml` 的 `height 104`/`spacing 4`、
-   `DataManagerPanel.qml` 的 `cardPadBottom 0`）→ 现在**全库只剩 `ShapeMenu.qml` 的 `spacing: 3→0` 这一处例外**。
-
+   `DataManagerPanel.qml` 的 `cardPadBottom 0`），同一天 `ShapeMenu.qml` 的 `chipRow.spacing` 也按作者
+   确认改为 `0` 并写进源码 → **现在全库源码与副本逐文件一致，不再有任何例外**。
+17. 撤销栈是**双份的**：内存 `_undo_stack` + 落盘 `ops` 表，两者必须**一一对应**（撤销删行、超限裁行）；
+   漏删会让"已撤销的操作"重启后又变成可撤销。上限由设置 `undo_max_steps`（默认 30，0~100，0=关闭）控制。
+   改撤销相关逻辑后至少跑 `_verify_memory.py` 的 [U] 段。
+18. 可编辑 `ComboBox`（`editable: true`）必须让 `currentIndex` 与 `editText` **保持一致**：
+   只改 `editText`、`currentIndex` 留在 0 时，Qt 会在失焦/页面卸载时把 `editText` 冲回
+   `textAt(currentIndex)`（= 第一项），如果失焦时又 commit 就会把错值写进设置（真实 bug：
+   「最大撤销步数」切页回来变 50）。做法：先 `currentIndex = model.indexOf(text)`（不命中则 -1）再写 `editText`。
+   另外：**输入即 `setXxx` 落库**，不要只依赖 `onActiveFocusChanged` —— Loader 卸载页面时它常常不触发
+   （真实 bug：手输的撤销步数切页丢失）。也别用 QML `Timer` 做防抖：离屏/无窗口页里不触发（实测）。19. **文本框“回车/点空白 → 失焦并保存”在 Qt Controls 里不是免费的**：`TextField`/`SpinBox`/`ComboBox`
+   回车**不会**放开焦点（`editingFinished` ≠ 失焦），普通 `Item`/`Flickable` 也**不接受焦点**，
+   点空白抢不走焦点 → 输入既不保存、焦点还赖在框里（真实 bug：设置页所有文本框）。
+   配方：① 每个可编辑控件在 `onAccepted`/`onActivated` 末尾 `root.forceActiveFocus()`；
+   ② 页面背后铺一个 `MouseArea{ objectName:"blankFocusCatcher" }`（`anchors.fill` 容器），
+   点击时 `pageLoader.item.forceActiveFocus()`；③ `SpinBox` 的 `value` 只在 `editingFinished` 更新，
+   要“输入即保存”必须 `Connections{ target: contentItem; function onTextEdited(){...} }` 手动回写。
+   测试：离屏下 `SettingExpander` 的 content **默认不实例化**（先 `setProperty("expanded", True)` 再 pump）；
+   SpinBox 类名是 `SpinBox_QMLTYPE_*`（不是 `QQuickSpinBox`）；点击坐标要映射到 wrapper `Window.contentItem()`。
+   断言在 `_verify_shapes_qml.py` [S2]。
 ## 验证手法（照抄即可）
 - 六套回归 + `_dev\_render_menu.py`（「差异采样点: 0」+ 墨量比 ≈1.000）见 `AGENTS.md §3`。
 - 像素/几何问题的"对照实验"：先正常跑一遍，再手工复现旧状态，证明断言能抓到原来的 bug（而不是碰巧通过）。

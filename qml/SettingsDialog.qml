@@ -204,18 +204,36 @@ Dialog {
                 Flickable {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    contentHeight: pageLoader.height
+                    contentHeight: pageWrap.height
                     clip: true
                     // 内容超出可视高度（可滚动）时显示 RinUI 滚动条（AsNeeded）
                     ScrollBar.vertical: ScrollBar {}
 
-                    Loader {
-                        id: pageLoader
-                        objectName: "pageLoader"
-                        width: parent.width
-                        source: root.currentIndex >= root.pages.length
-                            ? root.aboutPage.source
-                            : root.pages[root.currentIndex].source
+                    // 包裹层：给"点空白处"挂一个兜底鼠标区（见 blankFocusCatcher）
+                    Item {
+                        id: pageWrap
+                        width: parent ? parent.width : 0
+                        height: pageLoader.height
+
+                        // 点空白处 → 把焦点交回设置页根，正在输入的文本框随即失焦。
+                        // 文本框失焦即视为"确认"（各控件在失焦/editingFinished 时会落库），
+                        // 这样"输入完点一下别处"就不会出现"焦点还留在框里、值没保存"。
+                        // 放在 Loader 之前：控件自己消费掉的点击不受影响，空白处才落到这里。
+                        MouseArea {
+                            id: blankFocusCatcher
+                            objectName: "blankFocusCatcher"
+                            anchors.fill: parent
+                            onClicked: if (pageLoader.item) pageLoader.item.forceActiveFocus()
+                        }
+
+                        Loader {
+                            id: pageLoader
+                            objectName: "pageLoader"
+                            width: parent.width
+                            source: root.currentIndex >= root.pages.length
+                                ? root.aboutPage.source
+                                : root.pages[root.currentIndex].source
+                        }
                     }
                 }
             }

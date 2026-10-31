@@ -12,12 +12,12 @@
 - 组成：**后端一个文件** `main.py`（PySide6 + QML 桥接、手写笔迹存储与烘焙）+ **前端** `qml/`。
 - 能力：课程表灵动条（`LessonsDisplay.qml`）、全屏手写板（特殊模式：白板/黑板、笔/橡皮/选择/直线/形状/坐标系、多页、文件管理）。
 - 版本：`cwplugin.json.version` 与 `pyproject.toml [project].version` **两处必须一致**。
-- 当前基线：tag `v1.1.0-alpha`（提交 `93a6620`）；其后的大批改动**已提交**为 `f7ffc6d`（2026-10-28，尚未打 tag）。
-  在 `f7ffc6d` 之上又有一批**尚未提交**的工作区改动（坐标系视框映射 / 坐标 2 位小数落盘 / UI 尺寸与缩放解耦 /
-  文件管理页布局等）——`git status` 应为：已改 `main.py`、`AGENTS.md`、`TASK_STATE.md`、
-  `qml/specialmode/{EraserMenu,PageListMenu}.qml`、`qml/specialmode/datamanager/DataManagerPanel.qml`、
-  `.github/agents/memory/{index,design-system}.md`，另有**未跟踪**的 `__init__.py`（`from .main import Plugin`，
-  插件包必需，未入库）；改动由仓库作者自行提交，Agent 不执行 commit/push/tag。
+- 当前基线：tag `v1.1.0-alpha`（提交 `93a6620`）→ `f7ffc6d`（2026-10-28）→ **`dfd176a`**（2026-10-31
+  「fix: 调整屏幕分辨率时画板适应屏幕」，已推送）。`dfd176a` 之后又有一批**尚未提交**的工作区改动
+  （撤销步数上限 + 存档可撤销、设置页文本框回车/点空白失焦保存）——`git status` 目前应为仅三个文件已改：
+  `main.py`、`qml/settings/SpecialModeSettingsPage.qml`、`qml/SettingsDialog.qml`（加上账本/文档自身）；
+  改动由仓库作者自行提交，Agent 不执行 commit/push/tag。
+  `docs/CHANGELOG-unreleased.md` 是「`v1.1.0-alpha` → 现在」全部未发布改动的可读摘要。
   `docs/CHANGELOG-unreleased.md` 是「`v1.1.0-alpha` → 现在」全部未发布改动的可读摘要。
 
 ## 2. 目录职责
@@ -85,6 +85,13 @@
 5. **弹层生命周期**：重资源（缩略图等）用 `Loader` + `source: open ? "..." : ""`，关闭即销毁；
    关闭时同时清后端缓存（如 `clearDataManagerCache()`）。
 6. **不要在高频回调里 new 对象**：画布重绘走 `_redraw_active()`，预览几何现算不落盘。
+7. **可编辑控件必须“回车/点空白就失焦并保存”**（Qt Controls 默认做不到）：
+   - 控件 `onAccepted` / `onActivated` 末尾 `root.forceActiveFocus()`（回车不会自动放开焦点）；
+   - 页面背后铺 `MouseArea{ objectName:"blankFocusCatcher"; anchors.fill: ... }`，
+     点击时 `pageLoader.item.forceActiveFocus()`（普通 Item/Flickable 不接受焦点，点空白抢不走焦点）；
+   - `SpinBox.value` 只在 `editingFinished` 更新 → 要“输入即保存”必须
+     `Connections{ target: contentItem; function onTextEdited(){...} }` 手动回写；`ComboBox` 见 §4 第 18 条记忆。
+   - 断言在 `_dev/_verify_shapes_qml.py` [S2]。
 
 ## 5. 后端约定（`main.py`）
 
@@ -96,6 +103,12 @@
 - **落盘精度**：`points` 的 x,y 存库时统一取 **2 位小数**（`_q_pts()` / `_q2()`，在 `add_stroke` /
   `insert_stroke` / `update_stroke` 三处，`pat` 同规则），pressure 不动；**只在落盘层取整，内存几何保持原精度**
   （否则抛物线的 1e-9 级不变量断言会被打挂）→ 重启/切页读回与内存相差 ≤ 0.005 px，属预期。
+- **撤销栈 = 内存栈 + `ops` 表（持久化）**：`_undo_stack` 每页一份；`ops` 表与它**一一对应**——
+  `_push_undo` 在 `_push_undo → log_op（返行 id）→ trim_ops(上限)`，`undo()` 会 `delete_op` 删掉该行，
+  重开存档时 `_restore_undo_from_ops()` 从 ops 重建（仅当内存栈为空）。上限来自设置 `undo_max_steps`
+  （默认 30，0~100，0=关闭，另受 `_UNDO_MAX_OPS=400` 硬顶与 24MB 字节预算约束）。
+  **改撤销链路时注意**：ops 行不删就会让“已撤销的操作”重启后又被当成可撤销；
+  `clear` 链跨文件（用 `_op_file` 避开 id 撞车）。
 - 缩略图：`image://whiteboard/thumb?page=N&v=<thumbVersion>&o=<tick>`（已打开页）、
   `image://whiteboard/hist?file=<name>&v=<mtime>&o=<tick>`（历史页）。
   `v=` / `o=` **仅用于改 URL 让 Qt 图片缓存重新请求**（provider 会忽略它们）→ 新写 `Image.source` 必须带 `&v=`。
@@ -135,10 +148,8 @@
 
 ## 7. 同步安装副本（改完必须做）
 
-1. `main.py`、`qml/**` 直接用 `Copy-Item` 覆盖安装副本里的同名文件；
-2. **例外**：`qml/specialmode/ShapeMenu.qml` 的副本里有用户手改的 `chipRow.spacing: 0`（源是 `3`）→
-   同步时必须**字节级等长替换**保留（读 `ReadAllBytes` → `spacing: 3` 改成 `spacing: 0` → `WriteAllBytes`），
-   不要用 `Set-Content -Encoding UTF8`（会加 BOM、改行尾）；
+1. `main.py`、`qml/**` 直接用 `Copy-Item` 覆盖安装副本里的同名文件（**已无任何例外**：
+   `ShapeMenu.qml` 的 `chipRow.spacing` 已于 2026-10-31 定稿为 `0` 并回写源码，两侧字节一致）；
 3. 同步后逐文件比对 MD5 并报给用户；
 4. `_dev/` 与测试脚本**永远不要**同步到安装副本。
 

@@ -252,7 +252,7 @@ Item {
 
             Row {
                 id: chipRow
-                spacing: 3
+                spacing: 0        // 设计预期：三个分类胶囊紧贴（曾为 3，已确认 0 为最终值）
                 CategoryChip { id: chipShape; label: "平面图形"; index: 0; active: root.category === 0 }
                 CategoryChip { id: chipSolid; label: "立体图形"; index: 1; active: root.category === 1 }
                 CategoryChip { id: chipAxis; label: "坐标系"; index: 2; active: root.category === 2 }

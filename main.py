@@ -82,6 +82,7 @@ DEFAULT_SETTINGS = {
     "hide_in_mini_mode": False,   # 小组件进入迷你模式时隐藏灵动条小组件（默认关闭；仅一般模式生效）
     "pen_speed_pressure": True,   # 笔触粗细跟随速度（无压感设备用速度模拟压力：慢→粗、快→细）
     "pen_speed_sensitivity": "standard", # 速度灵敏度：soft(柔和)/standard(标准)/sensitive(灵敏)
+    "undo_max_steps": 30,        # 手写板撤销步数上限（0~100，同时对内存栈与落盘 ops 表生效；0=关闭撤销）
 }
 
 SETTINGS_CONFIG_FILENAME = "settings.json"
@@ -3169,8 +3170,12 @@ _SEL_GRID_CELL = 256.0
 #    （实测 ≈190 字节/点）；改存扁平 array('d') 只要 8 字节/数值（≈24 字节/点）
 #    → 快照内存约降到 1/8，且纯数据、不产生 Python 对象。
 # ② 预算裁剪：仍按"条数 + 字节"双上限裁掉最老的记录，保证长时间会话有界。
-_UNDO_MAX_OPS = 400                      # 单页撤销深度上限（条）
+_UNDO_MAX_OPS = 400                      # 单页撤销深度硬上限（条，任何设置都不会突破）
 _UNDO_BUDGET_BYTES = 24 * 1024 * 1024    # 单页撤销快照内存上限（24MB）
+# 插件设置 `undo_max_steps` 的默认值 / 可输入范围（设置页下拉提供 50/30/10，也可手输）
+_UNDO_DEFAULT_STEPS = 30
+_UNDO_MIN_STEPS = 0
+_UNDO_MAX_STEPS = 100
 # 紧凑点列里"该点没有压力"的占位值（见 _pack_points：同一笔划可能混合元数）
 _NO_PRESSURE = float('nan')
 
@@ -3724,17 +3729,88 @@ class StrokeStore:
             plugin_logger.debug(f"更新笔迹失败: {e}")
 
     def log_op(self, op_type, data):
-        """把一次增量操作追加进当前会话的 ops 表（撤销日志，跨重启保留记录）。"""
+        """把一次增量操作追加进当前会话的 ops 表（**持久化撤销栈**），返回新行 id。
+
+        ops 表不再是"只写不读的审计日志"：撤销时删掉对应行（`delete_op`），
+        超出步数上限时裁掉最老的（`trim_ops`），重新打开存档时由 `load_ops` 读回
+        重建内存撤销栈（见 `WhiteboardBackend._restore_undo_from_ops`）。
+        失败返回 None（调用方按"这条没能持久化"处理，不影响内存撤销）。
+        """
         if self._conn is None:
-            return
+            return None
         try:
-            self._conn.execute(
+            cur = self._conn.execute(
                 "INSERT INTO ops(type,data,created_at) VALUES(?,?,?)",
                 (op_type, json.dumps(data, ensure_ascii=False, default=_json_default),
                  time.strftime("%Y-%m-%d %H:%M:%S")))
             self._conn.commit()
+            return int(cur.lastrowid)
         except Exception as e:
             plugin_logger.debug(f"写操作日志失败: {e}")
+            return None
+
+    def trim_ops(self, max_rows):
+        """只保留最近 `max_rows` 条操作日志（对应"最大撤销步数"）；<=0 时清空。"""
+        if self._conn is None:
+            return
+        try:
+            n = int(max_rows)
+            if n <= 0:
+                self._conn.execute("DELETE FROM ops")
+            else:
+                self._conn.execute(
+                    "DELETE FROM ops WHERE id NOT IN "
+                    "(SELECT id FROM ops ORDER BY id DESC LIMIT ?)", (n,))
+            self._conn.commit()
+        except Exception as e:
+            plugin_logger.debug(f"裁剪操作日志失败: {e}")
+
+    def load_ops(self, limit):
+        """读最近 `limit` 条操作日志（**升序**），供重新打开存档时重建撤销栈。
+
+        每条返回的 dict 带 `_op_id`（ops 行 id，撤销时据此删行）。data 损坏/
+        不是对象的行直接跳过（旧版本可能写入过其它形状）。
+        """
+        if self._conn is None:
+            return []
+        try:
+            rows = self._conn.execute(
+                "SELECT id,type,data FROM ops ORDER BY id DESC LIMIT ?",
+                (max(0, int(limit)),)).fetchall()
+        except Exception as e:
+            plugin_logger.debug(f"读取操作日志失败: {e}")
+            return []
+        out = []
+        for oid, tp, data in reversed(rows):
+            try:
+                d = json.loads(data)
+            except Exception:
+                continue
+            if not isinstance(d, dict):
+                continue
+            d.setdefault("type", tp)
+            d["_op_id"] = int(oid)
+            out.append(d)
+        return out
+
+    def delete_op(self, op_id):
+        """删掉一条操作日志（撤销掉它时调用，保持 ops 表 == 内存撤销栈）。"""
+        if self._conn is None or op_id is None:
+            return
+        try:
+            self._conn.execute("DELETE FROM ops WHERE id=?", (int(op_id),))
+            self._conn.commit()
+        except Exception as e:
+            plugin_logger.debug(f"删除操作日志失败: {e}")
+
+    def count_ops(self):
+        """当前会话 ops 行数（测试与诊断用）。"""
+        if self._conn is None:
+            return 0
+        try:
+            return int(self._conn.execute("SELECT COUNT(*) FROM ops").fetchone()[0])
+        except Exception:
+            return 0
 
     def load_all(self):
         """按绘制顺序读取全部笔迹（pen 与旧数据 eraser 交错，重放即还原画面），含 id。
@@ -3925,6 +4001,9 @@ class WhiteboardBackend(QObject):
         self._axis_drag = None
         # 撤销栈（增量操作日志：add/clear/modify/delete）
         self._undo_stack = []
+        # 撤销步数上限（插件设置项 `undo_max_steps`）——同时对内存栈与 ops 表生效；
+        # 0 = 关闭撤销。默认值与插件设置默认一致（_UNDO_DEFAULT_STEPS）。
+        self._undo_limit = _UNDO_DEFAULT_STEPS
         # 多页结构：每页独立会话文件/笔迹/撤销栈（page=dict: file/strokes/undo）
         self._pages = []
         self._page_index = 0
@@ -4153,6 +4232,7 @@ class WhiteboardBackend(QObject):
                             "strokes": self._strokes, "undo": self._undo_stack}]
             self._page_index = 0
         self._fit_view()   # 当前页可能换了坐标系（分辨率变过）→ 重算视框/缩放
+        self._restore_undo_from_ops()   # 存档也能撤：从 ops 表重建撤销栈
         self._sel_grid = None   # 载入新笔迹 → 圈选索引失效
         self._plain = None      # 画布无选中版失效（下面 _render_all 会重建）
         self._ensure_image()
@@ -8505,6 +8585,7 @@ class WhiteboardBackend(QObject):
         self._save_page_registry()
         self._release_other_pages()   # 释放其他页常驻点列（各页已增量落盘）
         self._fit_view()   # 新页继承了当前视框 → 重算（幂等）
+        self._restore_undo_from_ops()   # 新页 ops 为空 → 不会恢复任何东西
         self._render_all()
         self._bump()
         self.selectionChanged.emit()
@@ -8556,6 +8637,7 @@ class WhiteboardBackend(QObject):
         self._sel_width = 0
         self._save_page_registry()
         self._fit_view()   # 切页 → 按目标页的视框重算缩放/原点
+        self._restore_undo_from_ops()   # 目标页的存档撤销栈
         self._render_all()
         self._bump()
         self.selectionChanged.emit()
@@ -8736,6 +8818,7 @@ class WhiteboardBackend(QObject):
         self._sel_width = 0
         self._save_page_registry()
         self._fit_view()   # 删页 → 当前页可能换了一页 → 重算视框
+        self._restore_undo_from_ops()   # 新当前页的存档撤销栈
         self._render_all()
         self._bump()
         self.selectionChanged.emit()
@@ -8864,23 +8947,108 @@ class WhiteboardBackend(QObject):
         try:
             self._trim_undo_stack()
             self.canUndoChanged.emit()
-            if self._store:
-                self._store.log_op(op.get("type", ""), op)
+            # ops 表 = 持久化撤销栈：同一条上限，超了就把最老的记录删掉
+            if self._store and self._undo_limit > 0:
+                op["_op_file"] = self._store.current_file()
+                oid = self._store.log_op(op.get("type", ""), op)
+                if oid is not None:
+                    op["_op_id"] = int(oid)
+                self._store.trim_ops(self._undo_limit)
         except Exception as e:
             plugin_logger.debug(f"撤销记录后处理失败（不影响画面与内存撤销栈）: {e}")
 
-    def _trim_undo_stack(self):
-        """按条数（_UNDO_MAX_OPS）与字节（_UNDO_BUDGET_BYTES）双上限裁剪撤销栈。
+    @Slot(int)
+    def set_undo_limit(self, steps):
+        """设置撤销步数上限（插件设置 `undo_max_steps`，0~100；0 = 关闭撤销）。
+
+        立即生效：裁掉各页内存撤销栈里最老的记录，并裁掉当前会话 ops 表的多余行
+        （减小上限有助于降低内存占用与存档体积）。也用于接线时按设置初始化。
+        """
+        try:
+            n = int(steps)
+        except Exception:
+            n = _UNDO_DEFAULT_STEPS
+        n = max(_UNDO_MIN_STEPS, min(_UNDO_MAX_STEPS, n))
+        self._undo_limit = n
+        try:
+            for page in (self._pages or []):
+                st = page.get("undo")
+                if isinstance(st, list):
+                    self._trim_undo_stack(st)
+            self._trim_undo_stack(self._undo_stack)
+            if self._store:
+                self._store.trim_ops(n)
+        except Exception as e:
+            plugin_logger.debug(f"应用撤销步数上限失败: {e}")
+        self.canUndoChanged.emit()
+
+    def _drop_undo_row(self, op):
+        """删掉一条已被撤销的记录对应的 ops 行（仅当它属于**当前会话文件**）。
+
+        清屏链会跨文件（clear 记录写在新建的空白文件里，撤销后该文件被整体删除），
+        此时 id 可能在新文件里撞上别的行 → 用 `_op_file` 比对后跳过。
+        """
+        oid = op.get("_op_id")
+        if oid is None or self._store is None:
+            return
+        try:
+            tag = op.get("_op_file")
+            if tag and tag != self._store.current_file():
+                return
+            self._store.delete_op(oid)
+        except Exception as e:
+            plugin_logger.debug(f"删除撤销记录失败: {e}")
+        op.pop("_op_id", None)
+
+    def _restore_undo_from_ops(self):
+        """重新打开存档时从 ops 表重建撤销栈——让"硬盘上的画板"也能撤销。
+
+        只在**当前栈为空**时重建（每次进特殊模式/切页都是新的一份内存栈）；
+        条数受 `_undo_limit` 约束。data 已由 `_json_default` 落成普通列表，
+        这里再用 `_pack_undo_op` 重新压成紧凑表示。
+        """
+        if not self._store or self._undo_limit <= 0:
+            return
+        if self._undo_stack:
+            return
+        try:
+            raw = self._store.load_ops(self._undo_limit)
+        except Exception as e:
+            plugin_logger.debug(f"读取撤销记录失败: {e}")
+            return
+        if not raw:
+            return
+        cur_file = self._store.current_file()
+        restored = 0
+        for d in raw:
+            try:
+                op = _pack_undo_op(d)
+            except Exception:
+                continue
+            op["_op_id"] = d.get("_op_id")
+            op["_op_file"] = cur_file
+            self._undo_stack.append(op)
+            restored += 1
+        if not restored:
+            return
+        self._trim_undo_stack()
+        self.canUndoChanged.emit()
+        plugin_logger.info(f"已从 ops 表恢复 {restored} 步撤销")
+
+    def _trim_undo_stack(self, st=None):
+        """按条数（`_undo_limit`，再受 `_UNDO_MAX_OPS` 硬顶）与字节双上限裁剪撤销栈。
 
         从最老的开始丢——保留最近若干步可撤销（常规会话远达不到上限，不会触发）。
         """
-        st = self._undo_stack
+        if st is None:
+            st = self._undo_stack
         if not st:
             return
+        max_ops = min(_UNDO_MAX_OPS, max(0, int(self._undo_limit)))
         total = 0
         for o in st:
             total += o.get("_bytes", 0)
-        while st and (len(st) > _UNDO_MAX_OPS or total > _UNDO_BUDGET_BYTES):
+        while st and (len(st) > max_ops or total > _UNDO_BUDGET_BYTES):
             dropped = st.pop(0)   # 深度受上限约束，pop(0) 的 O(n) 可忽略
             total -= dropped.get("_bytes", 0)
 
@@ -8890,6 +9058,9 @@ class WhiteboardBackend(QObject):
         if not self._undo_stack:
             return
         op = self._undo_stack.pop()
+        # 这条记录已被用掉 → 同步删掉它的 ops 行（ops 表 == 持久化撤销栈，
+        # 否则重启后会把已撤销的操作又"恢复"成可撤销状态）
+        self._drop_undo_row(op)
         try:
             t = op.get("type")
             if t == "add":
@@ -11296,6 +11467,9 @@ class Plugin(CW2Plugin):
                     bool(self.settings_backend.getBool("pen_speed_pressure")),
                     self.settings_backend.getString("pen_speed_sensitivity"),
                 )
+                # 撤销步数上限（内存栈 + 落盘 ops 表）实时生效
+                self._wb_backend.set_undo_limit(
+                    self.settings_backend.getInt("undo_max_steps"))
             except Exception as e:
                 plugin_logger.debug(f"更新笔触速度映射失败: {e}")
 
@@ -11943,6 +12117,11 @@ class Plugin(CW2Plugin):
                     self.settings_backend.getString("pen_speed_sensitivity")
                     if self.settings_backend else "standard",
                 )
+                # 撤销步数上限（内存栈 + 落盘 ops 表）——必须在 load_strokes 之前，
+                # 否则恢复撤销栈时会用旧上限（默认 30）
+                wb.set_undo_limit(
+                    self.settings_backend.getInt("undo_max_steps")
+                    if self.settings_backend else _UNDO_DEFAULT_STEPS)
                 wb.load_strokes(self._stroke_store.load_all())
                 # 形状线画完一条 → 工具自动回到选择/笔/橡皮（工具条指示器随之切换）
                 try:
