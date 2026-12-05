@@ -1,4 +1,4 @@
-# 仓库长期记忆 · 索引
+﻿# 仓库长期记忆 · 索引
 
 > 谁维护：**只有主 Agent（`orchestrator`）能写**；子 Agent 只能建议。
 > 读的时机：每次任务开始（本文件必读）；涉及前端时再读 `design-system.md`。
@@ -64,12 +64,46 @@
    回车**不会**放开焦点（`editingFinished` ≠ 失焦），普通 `Item`/`Flickable` 也**不接受焦点**，
    点空白抢不走焦点 → 输入既不保存、焦点还赖在框里（真实 bug：设置页所有文本框）。
    配方：① 每个可编辑控件在 `onAccepted`/`onActivated` 末尾 `root.forceActiveFocus()`；
-   ② 页面背后铺一个 `MouseArea{ objectName:"blankFocusCatcher" }`（`anchors.fill` 容器），
-   点击时 `pageLoader.item.forceActiveFocus()`；③ `SpinBox` 的 `value` 只在 `editingFinished` 更新，
-   要“输入即保存”必须 `Connections{ target: contentItem; function onTextEdited(){...} }` 手动回写。
+   ② **在 `contentItem` 最上层**放 `MouseArea{ objectName:"blankFocusCatcher" }`，`onPressed` 里
+   **先 `mouse.accepted = false` 再**抢焦点 —— 不消费事件就不影响按钮/下拉/滚动拖拽/关闭按钮，
+   同时能收到任意位置的点击；再 `anchors.margins: -30` 盖住 Dialog 自身内边距（实测左右各 24）。
+   反面教训：把兜底区铺在**页面背后**（Loader 下面）看似“让控件先拿”，实际只盖住设置页那块，
+   点标题栏/底部留白/侧边栏都收不到，用户体感“问题依旧”。
+   ③ `SpinBox.value` 只在 `editingFinished` 更新，要“输入即保存”必须
+   `Connections{ target: contentItem; function onTextEdited(){...} }` 手动回写。
    测试：离屏下 `SettingExpander` 的 content **默认不实例化**（先 `setProperty("expanded", True)` 再 pump）；
-   SpinBox 类名是 `SpinBox_QMLTYPE_*`（不是 `QQuickSpinBox`）；点击坐标要映射到 wrapper `Window.contentItem()`。
+   SpinBox 类名是 `SpinBox_QMLTYPE_*`（不是 `QQuickSpinBox`）；点击坐标要映射到 wrapper `Window.contentItem()`；
+   **必须用真实 `QTest.mouseClick`/`QKeyEvent` 验证**（直接调 `forceActiveFocus()` 会掩盖“点不到”的缺陷）。
    断言在 `_verify_shapes_qml.py` [S2]。
+20. 笔迹中心线 = 向心 Catmull-Rom（`_CR_ALPHA=0.5`）→ 三次贝塞尔；控制臂先乘 `_CR_ROUNDNESS=1.3`
+    （等距臂长 ≈0.43 弦长 ≈ 115° 弧的理想贝塞尔）再按 `_CR_ARM_LIMIT=0.70` 钳制，最后做
+    **反向臂修正**（臂与弦点积 <0 → 沿弦 1/3）：稀疏采样出现"长段夹 2~3px 极短段"（笔尖折返）时，
+    切向量会与弦反向 → 贝塞尔折回成针尖/小环（实测曲率半径 0.01px）。凸曲线永不触发该修正。
+    放大臂长只为弯道更圆润，**不增加采样点、不增加跟手延迟**；改常数后跑 `_verify_shapes.py` [32][34]。
+21. 绘制延迟的大头（2026-12 实测）：活动笔划每次 move **整条重建** perfect-freehand 轮廓（无 id 不缓存，
+    O(n)）+ 整幅 `QImage.copy()` + QML 每次改 `Image.source` 导致**整幅纹理重传**
+    （1920x1080 ≈8MB/帧、4K ≈33MB/帧）。n=960 时 `_redraw_active` 已 6.6ms（1536x960）。
+    **连带后果（重要）**：事件循环一忙，Windows/Qt 就合并丢掉中间的鼠标 move → 快速书写时
+    有效采样率骤降（真机每笔只剩 3~19 点、间距 50~400px），笔迹看起来"像折线"。
+    这不是渲染 bug（曲线叠上去完全重合），只能靠降单帧成本 / 换 `QTabletEvent` 提高采样率。
+    优化方案见 `TASK_STATE.md`「未决问题」。
+22. 进行中的笔划是**多条并存**的：单指 `_active` + 多指 `_touch_strokes`（pid → 每指状态）。
+    `_redraw_active()` 画全部在画笔划；`_base` 只含已完成笔划，所以**新增/提交一笔后必须走
+    `_live_begin()` / `_live_commit_finish()`**，不要直接操作 `_base`（否则多指时旧画面会残留）。
+    多指槽：`beginStrokeT/moveStrokeT/endStrokeT/cancelStrokeT`；撤销按各指 `endStrokeT` 的时刻入栈。
+23. 圈选路径**必须用后端平滑后的多边形**（`_smooth_closed_path` → `_sel_poly` 判定 +
+    `selectionLassoPath` 给 QML 画虚线）。QML 里再自己用原始鼠标点画会出现"看到的圈 ≠ 选中的范围"。
+    包围盒任一轴 <40px 的圈选不平滑（判定边界保持原样）。
+24. 橡皮**指示圆可以有多个**（每指一个）：`root.eraserCircles` ← `touchDrawArea.unitCircles`；
+    尺寸 `max(32, 触控点直径*1.25)`（≤160，**不得小于默认 32**；直径依次取 `ellipseDiameters`(Qt6) / `diameter` / `area`）。中心距 <72px 的橡皮触控点
+    合并成**一个大橡皮**（外接圆恰好圈住它们）→ 走 `beginEraserCluster/moveEraserCluster/
+    endEraserCluster`（后端按同宽段拆预览、提交合成**一条**撤销）。`_apply_erasers` 的
+    ribbon 缓存键必须含橡皮序号，否则两个同宽橡皮会复用同一条 ribbon（已踩过）。
+25. 速度→粗细（笔触仿真）**很容易调得"太钝"**：`p = 1 - t^curve`，`curve` 越接近 1 压力掉得越慢
+    （旧值 0.85 + `v_fast` 1800 → 300~400px/s 时压力仍 0.77~0.83，线宽 ≈最粗 85% → 用户
+    反馈"永远最粗"）。现三档 `curve=0.5`、standard `v_slow=20 / v_fast=1100`。
+    调参后必须核对**常见书写速度（200~800px/s）**的线宽，别只看极慢/极快两端；
+    断言在 `_verify_shapes.py` [38]（含"同点列只改时间戳"的端到端墨量对比）。
 ## 验证手法（照抄即可）
 - 六套回归 + `_dev\_render_menu.py`（「差异采样点: 0」+ 墨量比 ≈1.000）见 `AGENTS.md §3`。
 - 像素/几何问题的"对照实验"：先正常跑一遍，再手工复现旧状态，证明断言能抓到原来的 bug（而不是碰巧通过）。

@@ -44,21 +44,41 @@ Window {
         smooth: true
     }
 
-    // 橡皮指示圆（按下时跟随鼠标：白色填充 + 黑色 1px 边框，半径 16px，深浅色一致）
-    Rectangle {
-        id: eraserIndicator
-        objectName: "eraserIndicator"
-        width: 32
-        height: 32
-        radius: 16
-        color: "white"
-        border.width: 1
-        border.color: "black"
-        z: 45
-        visible: settingsBackend.getString("device_type") === "interactive_panel"
-                 && lessonsBackend.activeTool === 2 && drawingArea.penDown
-        x: drawingArea.lastPt.x - width / 2
-        y: drawingArea.lastPt.y - height / 2
+    // 橡皮指示圆（可以用**多个**：多指同时擦除时每个触控点一个；靠得很近的触控点
+    // 合并成一个"大橡皮"，恰好把它们圈起来）。
+    // 尺寸：默认 32px 直径（= 默认橡皮），触控点接触面积更大时按比例放大但**不小于默认值**。
+    readonly property int eraserBaseSize: 32
+    readonly property real eraserMergeDist: 72   // 中心距 < 72px 的橡皮触控点合并成一个大橡皮
+    property var eraserCircles: {
+        if (lessonsBackend.activeTool !== 2) return []
+        var list = touchDrawArea.unitCircles
+        if (list && list.length > 0) return list          // 触控（可多指/合并）
+        if (drawingArea.penDown)                          // 鼠标/数位板：单个默认大小
+            return [{ x: drawingArea.lastPt.x, y: drawingArea.lastPt.y, d: eraserBaseSize }]
+        return []
+    }
+    // 橡皮指示圆（白色填充 + 黑色 1px 边框，深浅色一致）。
+    // 固定 10 个 delegate（= 最大触控点数），只更新属性/可见性 → 高频移动时不重建项。
+    Repeater {
+        objectName: "eraserIndicators"
+        model: 10
+        delegate: Rectangle {
+            objectName: "eraserIndicator"
+            readonly property var info: (index < root.eraserCircles.length)
+                                        ? root.eraserCircles[index] : null
+            readonly property int d: info ? Math.max(4, Math.round(info.d)) : 4
+            width: d
+            height: d
+            radius: Math.round(d / 2)
+            color: "white"
+            border.width: 1
+            border.color: "black"
+            z: 45
+            visible: info !== null
+                     && settingsBackend.getString("device_type") === "interactive_panel"
+            x: info ? Math.round(info.x - d / 2) : 0
+            y: info ? Math.round(info.y - d / 2) : 0
+        }
     }
 
     // 蓝色 1px 虚线引导线（多处共用同一个 Canvas，颜色与选中蓝边一致）：
@@ -290,7 +310,9 @@ Window {
             } else if (lessonsBackend.activeTool === 1) {
                 whiteboardBackend.beginStroke(0, lessonsBackend.penColor, lessonsBackend.penWidth, mouse.x, mouse.y)
             } else {
-                whiteboardBackend.beginStroke(1, "", 32, mouse.x, mouse.y)  // 橡皮直径 = 2*16px
+                // 橡皮直径 = 默认 32 屏幕 px（换算成画布单位，缩放变化时屏幕尺寸恒定）
+                whiteboardBackend.beginStroke(1, "", touchDrawArea.canvasSize(root.eraserBaseSize),
+                                              mouse.x, mouse.y)
             }
         }
         onPositionChanged: (mouse) => {
@@ -313,6 +335,246 @@ Window {
                 else whiteboardBackend.endStroke()
             }
         }
+    }
+
+    // 多指触控（仅交互智能平板 + 笔/橡皮工具）：多根手指**同时**各自画一笔。
+    // 每指用 TouchPoint.pointId 作为独立通道（后端 beginStrokeT/moveStrokeT/endStrokeT），
+    // 状态（位置/速度→粗细）与提交（撤销入栈）都按各指独立处理。
+    // 圈选、绘制图形等仍只支持单指：本触控区在这些工具下 enabled=false，
+    // 触摸会被 Qt 合成为鼠标事件交给上面的 drawingArea（原有单指行为不变）。
+    // mouseEnabled=false：真实鼠标/数位板（走 MouseArea）不会被此区吞掉。
+    MultiPointTouchArea {
+        id: touchDrawArea
+        objectName: "touchDrawArea"
+        anchors.fill: parent
+        z: 52
+        mouseEnabled: false
+        minimumTouchPoints: 1
+        maximumTouchPoints: 10
+        enabled: settingsBackend.getString("device_type") === "interactive_panel"
+                 && (lessonsBackend.activeTool === 1 || lessonsBackend.activeTool === 2)
+                 && root.visible
+        // pid → true（已在绘制的**笔**），避免同一点被重复 begin
+        property var activeIds: ({})
+        // 擦除：pid → {x, y, size}（视口坐标；size = 该触控点对应的橡皮擦直径，屏幕 px）
+        property var eraserPts: ({})
+        // 当前"橡皮擦单元"：成员 key → {merged, pids, c, cid}（成员变化时整组重建）
+        property var eraserUnits: ({})
+        property int nextClusterId: 1
+        // 供指示圆使用：每个单元的圆心/直径（屏幕 px）
+        property var unitCircles: []
+
+        function closeMenusOnce() {
+            var tbi = toolbarLoader.item
+            if (tbi && tbi.closeMenus) tbi.closeMenus()
+        }
+        // 屏幕 px → 画布单位（后端几何一律画布坐标；界面尺寸要按屏幕像素恒定）
+        function canvasSize(px) {
+            var s = whiteboardBackend.viewScale
+            if (!s || s <= 0) s = 1
+            return px / s
+        }
+        // 触控点面积/直径 → 橡皮擦直径（屏幕 px）：默认 32 为下限，接触面更大时放大
+        function touchEraserSize(tp) {
+            // 触控点接触面大小：Qt 6 用 ellipseDiameters（接触椭圆宽高），
+            // 部分平台给 diameter / area；都没有时用默认橡皮大小。
+            var d = 0
+            if (tp.ellipseDiameters !== undefined && tp.ellipseDiameters !== null) {
+                var ew = tp.ellipseDiameters.width
+                var eh = tp.ellipseDiameters.height
+                if (ew > 0 && eh > 0) d = (ew + eh) / 2        // 椭圆等效直径
+                else d = Math.max(ew || 0, eh || 0)
+            }
+            if (d <= 0 && tp.diameter !== undefined && tp.diameter > 0) d = tp.diameter
+            if (d <= 0 && tp.area !== undefined && tp.area > 0)
+                d = 2 * Math.sqrt(tp.area / Math.PI)           // 面积 → 等效直径
+            var s = Math.round(d * 1.25)
+            return Math.max(root.eraserBaseSize, Math.min(160, s))
+        }
+        // 贪婪聚类：与已有组中心距离 < 72px 就并进去（按 pid 顺序稳定）
+        function computeGroups() {
+            var ids = []
+            for (var k in eraserPts) ids.push(Number(k))
+            ids.sort(function (a, b) { return a - b })
+            var groups = []
+            for (var i = 0; i < ids.length; i++) {
+                var p = eraserPts[ids[i]]
+                var best = -1, bestD = 1e9
+                for (var g = 0; g < groups.length; g++) {
+                    var dd = Math.hypot(p.x - groups[g].cx, p.y - groups[g].cy)
+                    if (dd < root.eraserMergeDist && dd < bestD) { best = g; bestD = dd }
+                }
+                if (best < 0) {
+                    groups.push({ pids: [ids[i]], cx: p.x, cy: p.y })
+                } else {
+                    var grp = groups[best]
+                    var n = grp.pids.length
+                    grp.cx = (grp.cx * n + p.x) / (n + 1)
+                    grp.cy = (grp.cy * n + p.y) / (n + 1)
+                    grp.pids.push(ids[i])
+                }
+            }
+            return groups
+        }
+        // 一组的橡皮擦：单指 = 它自己；多指 = **恰好圈住它们的圆**（外接圆）
+        function unitCircle(group) {
+            if (group.pids.length === 1) {
+                var q = eraserPts[group.pids[0]]
+                return { x: q.x, y: q.y, d: q.size }
+            }
+            var minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9, rmax = 0
+            for (var i = 0; i < group.pids.length; i++) {
+                var p = eraserPts[group.pids[i]]
+                minx = Math.min(minx, p.x - p.size / 2)
+                maxx = Math.max(maxx, p.x + p.size / 2)
+                miny = Math.min(miny, p.y - p.size / 2)
+                maxy = Math.max(maxy, p.y + p.size / 2)
+                rmax = Math.max(rmax, p.size / 2)
+            }
+            var cx = (minx + maxx) / 2, cy = (miny + maxy) / 2, r = rmax
+            for (var j = 0; j < group.pids.length; j++) {
+                var pj = eraserPts[group.pids[j]]
+                r = Math.max(r, Math.hypot(pj.x - cx, pj.y - cy) + pj.size / 2)
+            }
+            return { x: cx, y: cy, d: r * 2 }
+        }
+        function openUnit(key, u) {
+            var s = canvasSize(u.c.d)
+            if (u.merged) {
+                u.cid = nextClusterId++
+                whiteboardBackend.beginEraserCluster(u.cid, s, u.c.x, u.c.y)
+            } else {
+                whiteboardBackend.beginStrokeT(u.pids[0], 1, "", s, u.c.x, u.c.y)
+            }
+        }
+        function moveUnit(key, u) {
+            var s = canvasSize(u.c.d)
+            if (u.merged) whiteboardBackend.moveEraserCluster(u.cid, s, u.c.x, u.c.y)
+            else whiteboardBackend.moveStrokeT(u.pids[0], u.c.x, u.c.y)
+        }
+        function closeUnit(key, u, cancelled) {
+            if (u.merged) {
+                if (cancelled) whiteboardBackend.cancelEraserCluster(u.cid)
+                else whiteboardBackend.endEraserCluster(u.cid)
+            } else {
+                if (cancelled) whiteboardBackend.cancelStrokeT(u.pids[0])
+                else whiteboardBackend.endStrokeT(u.pids[0])
+            }
+        }
+        // 把当前触控点状态同步给后端：成员集合变化的单元整组重建（= 合并/拆分），
+        // 其余只移动；同时更新指示圆。
+        function syncErasers() {
+            var groups = computeGroups()
+            var desired = ({})
+            var circles = []
+            for (var i = 0; i < groups.length; i++) {
+                var key = groups[i].pids.join("-")
+                var c = unitCircle(groups[i])
+                desired[key] = { merged: groups[i].pids.length > 1,
+                                 pids: groups[i].pids, c: c, cid: 0 }
+                circles.push(c)
+            }
+            for (var k in eraserUnits) {
+                if (!desired[k]) closeUnit(k, eraserUnits[k], false)
+            }
+            for (var k2 in desired) {
+                if (!eraserUnits[k2]) openUnit(k2, desired[k2])
+                else { desired[k2].cid = eraserUnits[k2].cid; moveUnit(k2, desired[k2]) }
+            }
+            eraserUnits = desired
+            unitCircles = circles
+        }
+
+        function beginPoint(tp) {
+            var id = tp.pointId
+            if (lessonsBackend.activeTool === 2) {          // 橡皮：走"橡皮擦单元"
+                if (eraserPts[id] !== undefined) return
+                eraserPts[id] = { x: tp.x, y: tp.y, size: touchEraserSize(tp) }
+                syncErasers()
+                return
+            }
+            if (activeIds[id]) return
+            activeIds[id] = true
+            // 笔：与 MouseArea 共用 penDown / lastPt（形状提示等 UI 依赖它）
+            drawingArea.penDown = true
+            drawingArea.lastPt = Qt.point(tp.x, tp.y)
+            whiteboardBackend.beginStrokeT(id, 0, lessonsBackend.penColor,
+                                           lessonsBackend.penWidth, tp.x, tp.y)
+        }
+        function movePoint(tp) {
+            var id = tp.pointId
+            if (lessonsBackend.activeTool === 2) {
+                if (eraserPts[id] === undefined) return
+                eraserPts[id] = { x: tp.x, y: tp.y, size: touchEraserSize(tp) }
+                syncErasers()
+                return
+            }
+            if (!activeIds[id]) return
+            drawingArea.lastPt = Qt.point(tp.x, tp.y)
+            whiteboardBackend.moveStrokeT(id, tp.x, tp.y)
+        }
+        function endPoint(tp, cancelled) {
+            var id = tp.pointId
+            if (eraserPts[id] !== undefined) {
+                delete eraserPts[id]
+                syncErasers()
+                return
+            }
+            if (!activeIds[id]) return
+            delete activeIds[id]
+            if (cancelled) whiteboardBackend.cancelStrokeT(id)
+            else whiteboardBackend.endStrokeT(id)
+            if (Object.keys(activeIds).length === 0) drawingArea.penDown = false
+        }
+        function flushAll(cancelled) {
+            for (var k in eraserUnits) closeUnit(k, eraserUnits[k], cancelled)
+            eraserUnits = ({})
+            eraserPts = ({})
+            unitCircles = []
+            for (var k2 in activeIds) {
+                if (cancelled) whiteboardBackend.cancelStrokeT(Number(k2))
+                else whiteboardBackend.endStrokeT(Number(k2))
+            }
+            activeIds = ({})
+            drawingArea.penDown = false
+        }
+
+        onPressed: (touchPoints) => {
+            if (!root.visible) return
+            if (touchPoints.length > 0) closeMenusOnce()
+            for (var i = 0; i < touchPoints.length; i++) {
+                var tp = touchPoints[i]
+                if (tp.pressed) beginPoint(tp)
+            }
+        }
+        onUpdated: (touchPoints) => {
+            for (var i = 0; i < touchPoints.length; i++) {
+                var tp = touchPoints[i]
+                if (tp.pressed) movePoint(tp)
+            }
+        }
+        onReleased: (touchPoints) => {
+            for (var i = 0; i < touchPoints.length; i++) endPoint(touchPoints[i], false)
+        }
+        onCanceled: (touchPoints) => {
+            if (touchPoints && touchPoints.length > 0) {
+                for (var i = 0; i < touchPoints.length; i++) endPoint(touchPoints[i], true)
+            } else {
+                flushAll(true)
+            }
+        }
+        // 工具切换 / 窗口隐藏 / 设备类型变化导致本区失效时：把还在画的手指收尾，
+        // 避免后端残留"进行中的笔划"（否则之后的重绘会一直带着它）。
+        onEnabledChanged: {
+            if (!enabled && activeIds) flushAll(false)
+        }
+    }
+
+    // 笔 ↔ 橡皮互切时触控区仍是启用状态（两者都支持多指），不会触发 onEnabledChanged →
+    // 这里显式收尾：切换工具时把还在画的手指按"正常结束"提交（与 MouseArea 松手同语义）。
+    Connections {
+        target: lessonsBackend
+        function onActiveToolChanged() { touchDrawArea.flushAll(false) }
     }
 
     // 选择工具覆盖层（圈选虚线/填充/边界矩形/四角把手/边框拖拽）：

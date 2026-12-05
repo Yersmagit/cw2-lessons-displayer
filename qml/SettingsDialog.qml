@@ -60,182 +60,191 @@ Dialog {
         sidebarList.currentIndex = 0  // 同步侧边栏高亮
     }
 
-    contentItem: ColumnLayout {
-        spacing: 12
+    contentItem: Item {
+        ColumnLayout {
+            id: contentColumn
+            anchors.fill: parent
+            spacing: 12
 
-        // 标题
-        Text {
-            Layout.fillWidth: true
-            typography: Typography.Subtitle
-            text: root.title
-        }
+            // 标题
+            Text {
+                Layout.fillWidth: true
+                typography: Typography.Subtitle
+                text: root.title
+            }
 
-        // 侧边栏 + 内容区（模仿主程序 AddWidgetsDialog）
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            spacing: 16
-
-            // 左侧侧边栏（185 宽）：上方可滚动页面列表，底部固定"关于"项
-            ColumnLayout {
-                Layout.preferredWidth: 185
-                Layout.maximumWidth: 185
+            // 侧边栏 + 内容区（模仿主程序 AddWidgetsDialog）
+            RowLayout {
+                Layout.fillWidth: true
                 Layout.fillHeight: true
-                spacing: 0
+                spacing: 16
 
-                // 上方可滚动视图：前三个页面按钮（滚动区高度 = 侧边栏总高 - 底部"关于"项占用）
-                ListView {
-                    id: sidebarList
-                    objectName: "sidebarList"
-                    clip: true
-                    Layout.fillWidth: true
+                // 左侧侧边栏（185 宽）：上方可滚动页面列表，底部固定"关于"项
+                ColumnLayout {
+                    Layout.preferredWidth: 185
+                    Layout.maximumWidth: 185
                     Layout.fillHeight: true
-                    model: root.pages
-                    // 不能用 currentIndex 绑定（RinUI delegate onClicked 会赋值 view.currentIndex 解除绑定），改为手动同步
-                    delegate: ListViewDelegate {
+                    spacing: 0
+
+                    // 上方可滚动视图：前三个页面按钮（滚动区高度 = 侧边栏总高 - 底部"关于"项占用）
+                    ListView {
+                        id: sidebarList
+                        objectName: "sidebarList"
+                        clip: true
                         Layout.fillWidth: true
-                        // 兼容新版 RinUI：ListViewDelegate 已改为标准 ItemDelegate，用 contentItem 自定义内容
-                        contentItem: RowLayout {
+                        Layout.fillHeight: true
+                        model: root.pages
+                        // 不能用 currentIndex 绑定（RinUI delegate onClicked 会赋值 view.currentIndex 解除绑定），改为手动同步
+                        delegate: ListViewDelegate {
+                            Layout.fillWidth: true
+                            // 兼容新版 RinUI：ListViewDelegate 已改为标准 ItemDelegate，用 contentItem 自定义内容
+                            contentItem: RowLayout {
+                                spacing: 8
+                                Icon {
+                                    name: modelData.specialMode
+                                        ? (settingsBackend.deviceType === "interactive_panel"
+                                            ? "ic_fluent_whiteboard_20_regular"
+                                            : "ic_fluent_desktop_20_regular")
+                                        : modelData.icon
+                                    size: 22
+                                }
+                                Text {
+                                    wrapMode: Text.NoWrap
+                                    text: modelData.specialMode
+                                        ? (settingsBackend.deviceType === "interactive_panel"
+                                            ? "手写板模式"
+                                            : modelData.title)
+                                        : modelData.title
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                    Layout.rightMargin: 12
+                                }
+                            }
+                            onClicked: {
+                                root.currentIndex = index
+                                sidebarList.currentIndex = index  // 此处显式保持与 root 一致
+                            }
+                        }
+                    }
+
+                    // 底部固定"关于"项（不在上方可滚动视图，点击切到关于页）
+                    Item {
+                        id: aboutItem
+                        objectName: "aboutItem"
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: contents.implicitHeight + 20
+
+                        property bool highlighted: root.currentIndex === root.pages.length
+                        property bool hovered: aboutMouse.containsMouse
+
+                        Rectangle {
+                            anchors.fill: parent
+                            anchors.leftMargin: 5
+                            anchors.rightMargin: 5
+                            anchors.topMargin: 3
+                            radius: Theme.currentTheme.appearance.buttonRadius
+                            color: aboutMouse.pressed
+                                ? Theme.currentTheme.colors.subtleTertiaryColor
+                                : (aboutItem.highlighted || aboutItem.hovered)
+                                    ? Theme.currentTheme.colors.subtleSecondaryColor
+                                    : Theme.currentTheme.colors.subtleColor
+
+                            Behavior on color { ColorAnimation { duration: Utils.appearanceSpeed; easing.type: Easing.InOutQuart } }
+                        }
+
+                        // 选择指示器（与 ListViewDelegate 内 Indicator 一致）
+                        Rectangle {
+                            id: aboutIndicator
+                            width: 3
+                            height: contents.implicitHeight + 20 - 23
+                            radius: 10
+                            color: Theme.currentTheme.colors.primaryColor
+                            anchors.left: parent.left
+                            anchors.leftMargin: 5
+                            anchors.verticalCenter: parent.verticalCenter
+                            opacity: aboutItem.highlighted ? 1.0 : 0.0
+                            Behavior on opacity { NumberAnimation { duration: Utils.animationSpeed; easing.type: Easing.OutQuad } }
+                        }
+
+                        RowLayout {
+                            id: contents
+                            anchors.fill: parent
+                            anchors.leftMargin: 5 + 11
+                            anchors.rightMargin: 5
+                            anchors.topMargin: 3
                             spacing: 8
+
                             Icon {
-                                name: modelData.specialMode
-                                    ? (settingsBackend.deviceType === "interactive_panel"
-                                        ? "ic_fluent_whiteboard_20_regular"
-                                        : "ic_fluent_desktop_20_regular")
-                                    : modelData.icon
+                                icon: root.aboutPage.icon
                                 size: 22
                             }
                             Text {
                                 wrapMode: Text.NoWrap
-                                text: modelData.specialMode
-                                    ? (settingsBackend.deviceType === "interactive_panel"
-                                        ? "手写板模式"
-                                        : modelData.title)
-                                    : modelData.title
+                                text: root.aboutPage.title
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                                 Layout.rightMargin: 12
                             }
                         }
-                        onClicked: {
-                            root.currentIndex = index
-                            sidebarList.currentIndex = index  // 此处显式保持与 root 一致
+
+                        MouseArea {
+                            id: aboutMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: {
+                                root.currentIndex = root.pages.length
+                                sidebarList.currentIndex = -1  // 取消上方列表高亮，仅"关于"高亮
+                            }
                         }
                     }
                 }
 
-                // 底部固定"关于"项（不在上方可滚动视图，点击切到关于页）
-                Item {
-                    id: aboutItem
-                    objectName: "aboutItem"
+                // 右侧内容区：可上下滚动的设置项视图（无需垂直居中）
+                ColumnLayout {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: contents.implicitHeight + 20
+                    Layout.fillHeight: true
 
-                    property bool highlighted: root.currentIndex === root.pages.length
-                    property bool hovered: aboutMouse.containsMouse
+                    Flickable {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        contentHeight: pageWrap.height
+                        clip: true
+                        // 内容超出可视高度（可滚动）时显示 RinUI 滚动条（AsNeeded）
+                        ScrollBar.vertical: ScrollBar {}
 
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.leftMargin: 5
-                        anchors.rightMargin: 5
-                        anchors.topMargin: 3
-                        radius: Theme.currentTheme.appearance.buttonRadius
-                        color: aboutMouse.pressed
-                            ? Theme.currentTheme.colors.subtleTertiaryColor
-                            : (aboutItem.highlighted || aboutItem.hovered)
-                                ? Theme.currentTheme.colors.subtleSecondaryColor
-                                : Theme.currentTheme.colors.subtleColor
+                        // 包裹层："点空白处"的兜底鼠标区在 contentItem 最上层（见 blankFocusCatcher）
+                        Item {
+                            id: pageWrap
+                            width: parent ? parent.width : 0
+                            height: pageLoader.height
 
-                        Behavior on color { ColorAnimation { duration: Utils.appearanceSpeed; easing.type: Easing.InOutQuart } }
-                    }
-
-                    // 选择指示器（与 ListViewDelegate 内 Indicator 一致）
-                    Rectangle {
-                        id: aboutIndicator
-                        width: 3
-                        height: contents.implicitHeight + 20 - 23
-                        radius: 10
-                        color: Theme.currentTheme.colors.primaryColor
-                        anchors.left: parent.left
-                        anchors.leftMargin: 5
-                        anchors.verticalCenter: parent.verticalCenter
-                        opacity: aboutItem.highlighted ? 1.0 : 0.0
-                        Behavior on opacity { NumberAnimation { duration: Utils.animationSpeed; easing.type: Easing.OutQuad } }
-                    }
-
-                    RowLayout {
-                        id: contents
-                        anchors.fill: parent
-                        anchors.leftMargin: 5 + 11
-                        anchors.rightMargin: 5
-                        anchors.topMargin: 3
-                        spacing: 8
-
-                        Icon {
-                            icon: root.aboutPage.icon
-                            size: 22
-                        }
-                        Text {
-                            wrapMode: Text.NoWrap
-                            text: root.aboutPage.title
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
-                            Layout.rightMargin: 12
-                        }
-                    }
-
-                    MouseArea {
-                        id: aboutMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: {
-                            root.currentIndex = root.pages.length
-                            sidebarList.currentIndex = -1  // 取消上方列表高亮，仅"关于"高亮
+                            Loader {
+                                id: pageLoader
+                                objectName: "pageLoader"
+                                width: parent.width
+                                source: root.currentIndex >= root.pages.length
+                                    ? root.aboutPage.source
+                                    : root.pages[root.currentIndex].source
+                            }
                         }
                     }
                 }
             }
+        }
 
-            // 右侧内容区：可上下滚动的设置项视图（无需垂直居中）
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-
-                Flickable {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    contentHeight: pageWrap.height
-                    clip: true
-                    // 内容超出可视高度（可滚动）时显示 RinUI 滚动条（AsNeeded）
-                    ScrollBar.vertical: ScrollBar {}
-
-                    // 包裹层：给"点空白处"挂一个兜底鼠标区（见 blankFocusCatcher）
-                    Item {
-                        id: pageWrap
-                        width: parent ? parent.width : 0
-                        height: pageLoader.height
-
-                        // 点空白处 → 把焦点交回设置页根，正在输入的文本框随即失焦。
-                        // 文本框失焦即视为"确认"（各控件在失焦/editingFinished 时会落库），
-                        // 这样"输入完点一下别处"就不会出现"焦点还留在框里、值没保存"。
-                        // 放在 Loader 之前：控件自己消费掉的点击不受影响，空白处才落到这里。
-                        MouseArea {
-                            id: blankFocusCatcher
-                            objectName: "blankFocusCatcher"
-                            anchors.fill: parent
-                            onClicked: if (pageLoader.item) pageLoader.item.forceActiveFocus()
-                        }
-
-                        Loader {
-                            id: pageLoader
-                            objectName: "pageLoader"
-                            width: parent.width
-                            source: root.currentIndex >= root.pages.length
-                                ? root.aboutPage.source
-                                : root.pages[root.currentIndex].source
-                        }
-                    }
-                }
+        // 点“别的任何地方”都算结束输入：把焦点从正在编辑的文本框收走（→ 失焦即保存）。
+        // 关键：onPressed 里 mouse.accepted = false —— 这一层**不消费事件**，点击照常落到下面的
+        // 控件上（按钮/下拉/文本框/滚动条都还能用）；它只额外做一件事：把焦点交回设置页根。
+        // 必须铺满整个内容区：只在设置页背后铺时，点标题栏、点设置页下方的留白都收不到
+        // （Flickable 视口比页面高，留白不归 pageWrap）。
+        // 再向外扩 30px：Dialog 自身有内边距（实测左右各 24），那一圈也算“点别处”。
+        MouseArea {
+            objectName: "blankFocusCatcher"
+            anchors.fill: parent
+            anchors.margins: -30
+            onPressed: {
+                mouse.accepted = false
+                if (pageLoader.item) pageLoader.item.forceActiveFocus()
             }
         }
     }

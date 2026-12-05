@@ -1,4 +1,4 @@
-# Task State
+﻿# Task State
 
 > **本文件是 Agent 工作流的一部分，不是可选的草稿**：
 > 任务开始（定契约前）由主 Agent 填「基本信息 / 接口契约 / 文件所有权 / 验收命令」；
@@ -8,11 +8,11 @@
 > 字段说明与仓库约定见 `AGENTS.md`；前端 token 见 `.github/agents/memory/design-system.md`。
 
 ## 基本信息
-- 任务类型: `feature`（撤销栈步数上限 + 存档可撤销）
-- 风险等级: **high**（动 `main.py` 存储层 `ops` 语义与撤销链路 + 插件设置项 + 设置页 QML）
-- 目标: ① 手写板设置页在「笔触仿真」之后新增「最大撤销步数」（可编辑 ComboBox：50/30/10，
-  可输 0~100，默认 30）；② 该上限对**内存撤销栈**与**持久化 `ops` 表**同时生效；
-  ③ 让存到硬盘上的画板也能撤销（从 `ops` 表重建撤销栈）。
+- 任务类型: `tuning`（笔触速度 → 粗细映射标定）
+- 风险等级: **low**（只改 `main.py` 三个模块级常数 `_PEN_SPEED_MAP_CFG`，QML/存储/接口不变）
+- 目标: 用户反馈"实际绘制时笔触总是最粗，只有飞快地画才变细" → 标定速度→压力曲线，
+  让常见的 200~800 px/s 书写区间就有肉眼可见的粗细变化。
+- 上一轮（多指橡皮的指示/面积/合并）见「变更记录」2026-12-05 第一条。
 
 
 **风险等级判定（本仓库口径）**
@@ -22,21 +22,20 @@
   文件管理页这类会读写用户数据的模块。
 
 ## 接口契约
-- **新设置项**：`undo_max_steps`（int，默认 **30**，范围 0~100；0 = 关闭撤销）。
-- **新 `@Slot`**：`WhiteboardBackend.set_undo_limit(int)`——接线时与设置变更时下发，立即生效。
-- **`StrokeStore` 新增/变更**：`log_op()` 现在**返回行 id**；新增 `trim_ops(max_rows)` /
-  `load_ops(limit)` / `delete_op(op_id)` / `count_ops()`。`ops` 表语义从“只写不读的审计日志”
-  改为**持久化撤销栈**（撤销删行、超限裁老行、重启回读重建）。
-- **不变**：QML 仍只靠 `whiteboardBackend.undo()` / `canUndo` 交互；设置页仅读写 `settingsBackend.getInt/setInt`。
+- **不改任何 `@Slot` / `@Property` / QML / 存储**。
+- 只改 `main.py` 的 `_PEN_SPEED_MAP_CFG`（三档灵敏度的 `v_slow` / `v_fast` / `curve`）：
+  - soft: `30 / 2000 / 0.50`、standard: `20 / 1100 / 0.50`、sensitive: `10 / 700 / 0.50`
+    （旧值 standard 为 `60 / 1800 / 0.85`）。
+- **不变式**：`p = 1 - t^curve`、`t = clamp((v - v_slow)/(v_fast - v_slow))` 公式不变；
+  最细下限 `_PEN_SPEED_MAP_MIN_P = 0.08`、EMA 0.5、起始 5 段平均窗口不变；
+  三档"同速度下 soft ≥ standard ≥ sensitive"仍成立。
 
 ## 文件所有权
 | 文件/目录 | 主责Agent | 状态 |
 |---|---|---|
-| `main.py`（`StrokeStore` ops API + 撤销上限/恢复 + 设置默认值与下发） | Orchestrator | 完成 |
-| `qml/settings/SpecialModeSettingsPage.qml`（新增「最大撤销步数」可编辑下拉） | Orchestrator | 完成 |
-| `_dev/_verify_memory.py`（新增 [U] 10 条断言 + 修正 1 条旧断言口径） | Orchestrator | 完成 |
-| `_dev/_verify_shapes_qml.py`（新增 [S1] 8 条设置页断言 + 扩展 SettingsStub） | Orchestrator | 完成 |
-| `AGENTS.md` / `.github/agents/memory/*` / `docs/CHANGELOG-unreleased.md` / `TASK_STATE.md` | Orchestrator | 完成 |
+| `main.py`（`_PEN_SPEED_MAP_CFG` 标定 + 注释） | Orchestrator | 完成 |
+| `_dev/_verify_shapes.py`（[38] 7 条） | Orchestrator | 完成 |
+| `AGENTS.md` / `.github/agents/memory/index.md` / `docs/CHANGELOG-unreleased.md` / `TASK_STATE.md` | Orchestrator | 完成 |
 
 
 > 约定：同一文件同一时间只能有一个写者；Reviewer/Explorer 永远只读。
@@ -55,67 +54,179 @@
 ## 探索结论
 - 是否已完成: yes
 - 摘要:
-  - 现状：撤销栈是**纯内存**（`_undo_stack`，每页一份）；`ops` 表虽然一直在写，但**全文件 `FROM ops` 外 0 处读取**
-    → 重启后 `canUndo` 永远为 False，存档数据“不可撤销”。
-  - 两道现有上限：`_UNDO_MAX_OPS = 400`（条）与 `_UNDO_BUDGET_BYTES = 24MB`（单页字节预算）；
-    新设置只作用于**条数**（再加一个 400 的硬顶，防止手改 settings 绕过），字节预算保留。
-  - 关键设计：ops 表若不随撤销删除，重启后会把“已撤销的操作”又当成可撤销 → 必须 `undo()` 时同步删行
-    （`_drop_undo_row`，用 `_op_file` 避开“清屏链跨文件时 id 撞车”）。
-  - 上限设为 0 时**不写 ops**（否则日志无上限地长得比上限更快）。
-  - 恢复点在 `load_strokes` / `_switch_to_page` / `deletePage` / `addPage` 之后的 `_fit_view()` 旁
-    （`_restore_undo_from_ops()`，仅当内存栈为空时重建，因此幂等）。
-  - RinUI 的 `ComboBox` 就是 Qt Controls 的薄封装，`editable: true` + `editText` + `validator` 可用；
-    ⚠️ Qt 只在 `currentIndex` **变化**时把 `editText` 同步成该项文本（初始就是 0 → 首项不会刷新）。
-- 关键文件/行号: `main.py` `StrokeStore.log_op/trim_ops/load_ops/delete_op/count_ops`、
-  `WhiteboardBackend._push_undo/set_undo_limit/_drop_undo_row/_restore_undo_from_ops/_trim_undo_stack/undo`、
-  `DEFAULT_SETTINGS["undo_max_steps"]`、`_on_plugin_settings_changed`、`_prepare_special_window`（接线点）
-- 基线: HEAD `dfd176a`（2026-10-31「fix: 调整屏幕分辨率时画板适应屏幕」，已推送）；
-  本轮改动在该提交之上、尚未提交
+  - 笔迹中心线 = **向心 Catmull-Rom（α=0.5）→ 三次贝塞尔**，逐段精确穿过采样点；
+    原先控制臂长按教科书 CR（等距时 = 弦长/3，对应约 55°~60° 弧），在书写常见的 90°~120°
+    弯道上会“贴着折线走”，观感偏保守。
+  - 改为臂长乘 **1.3**（等距 ≈0.43 弦长，贴合 ~115° 弧的理想三次贝塞尔）；同时把防打结
+    钳制上限 0.55→0.70（放大后仍限制相对弦偏离 <0.53 弦长，不可能回环）。只放大控制臂，
+    **不增加采样点、不改变几何精度**，因此不增加跟手延迟。
+  - 延迟实测（本机 offscreen，1536x960，n=点数）：
+    `_redraw_active` 每帧 ≈1.9ms（n=30）→ 2.6ms（240）→ 4.0ms（480）→ 6.6ms（960）；
+    其中整幅 `QImage.copy()` 固定 0.9ms，perfect-freehand 轮廓重建随 n 线性增长
+    （0.4ms@30 → 5.0ms@960；活动笔划 `id is None` 不缓存）；画布 3840x2160 时同样 n=240
+    的 `_redraw_active` 需 8.4ms（仅 copy 就 6.4ms）。
+  - 其它主要延迟因素：每次 move 都重建**整条活动笔划**轮廓（O(n)）；每次 move 都改
+    `Image.source` → Qt 重新上传**整幅**画布纹理（1920x1080 约 8MB/帧、4K 约 33MB/帧）；
+    `imageVersionChanged` 同时通知 21 个属性；Qt `MouseArea` 逐事件同步进 Python，没有按
+    帧合并/丢帧；`MouseArea` 拿不到数位板压力、Windows 笔输入走兼容鼠标事件。
+- 关键文件/行号: `main.py` `_CR_ALPHA/_CR_ROUNDNESS/_CR_ARM_LIMIT`（128-138）、
+  `_cr_bezier`（166）、`_cr_segments`（229）、`_stroke_path`（284）、
+  `_stroke_dense_points_p`（306）、`_build_stroke_outline`（3064）、
+  `WhiteboardBackend.moveStroke`（4952）、`_redraw_active`（4492）、
+  `qml/SpecialModeWindow.qml` 的 `whiteboardImg.source`（42）与 `drawingArea`（264）
+- 基线: HEAD `31ddd4e`（2026-10-31「feat: 设置页新增撤销栈步数上限」，未推送）；
+  本轮改动在其上、**尚未提交**
 
 ## 测试结果
 - 命令: `python -m py_compile main.py` + 六套 `_dev/_verify_*.py` + `_dev/_render_menu.py`
-- 结果: compile=0；六套全部「FAILED: 无 —— 全部通过」；render 无任何差异项（`circle 1.049` / `hyp 1.011` 基线不变）
-- 新增/修正断言（全部 PASS）:
-  - `_dev/_verify_memory.py` **[U] 10 条**：默认上限 30；画 35 笔后内存栈裁到 30、ops 也是 30；
-    撤销一步 → 笔迹 −1 且 ops 行 −1；上限改 10 → 两边立即裁到 10；超范围夹到 100 / 0；
-    上限 0 → 栈空 + ops 空 + `canUndo` False；恢复上限后继续记 5 步；
-    重开存档后撤销栈从 ops 恢复 5 步；**存档撤销真的生效**（最后一笔从内存与 DB 同时消失，ops 减到 4）；
-    上限 8 时重启 → 恢复 8 步。旧断言「ops 表随每次操作增长」改为
-    「ops 与内存栈同步（操作 +1、撤销 −1）」+「新画一笔 +1、撤销后回退」。
-  - `_dev/_verify_shapes_qml.py` **[S1] 8 条**：设置页加载出可编辑下拉（editable、count=3）；三档 = 50/30/10；
-    初始显示默认 30；选 50 → 写入设置；`007` → 7；`999` → 100；`-8` → 0；`abc` → 不写坏设置。
-- 真数据冒烟（`canvas_1789197608230.db` 副本，1346 笔）：原有 ops 62 行 → 裁到 30；载入后
-  恢复 13 步（字节预算再裁一次，预期）；连续两次撤销：ops 30→29→28，笔迹数与库内容同步变化。
-- 时间: 2026-10-31
+- 结果: compile=0；六套全部「FAILED: 无 —— 全部通过」；render 差异采样点全 0。
+- 本轮新增断言（`_dev/_verify_shapes.py` **[38] 7 条**，全部 PASS）:
+  - 慢写（20px/s）压力 1.00（线宽 0.75 = 最粗）；
+  - 常速 300px/s 线宽 0.75 → **0.52**（≤ 最粗的 75%）；
+  - 快写 800px/s 线宽 0.75 → **0.36**（≤ 最粗的 52%）；
+  - 0~2200px/s 压力严格单调不回升；三档同速度 400px/s：soft 0.601 ≥ standard 0.454 ≥ sensitive 0.308；
+  - 三档最快速度都收敛到 `MIN_P = 0.08`；
+  - **同一组点、只改时间戳**（150px/s vs 3000px/s）端到端渲染墨量 609 → 403（快写细 34%）。
+- 曲线实测（标准档，稳态压力 / 相对线宽）：100px/s 0.75/0.62、200 0.62/0.56、400 0.45/0.48、
+  600 0.33/0.41、800 0.22/0.36、1100+ 0.08/0.29（旧值 400px/s 时还是 0.77/0.64 → 视觉上与最粗几乎无差别）。
+- 时间: 2026-12-05
+- 历史轮次断言仍全部通过（累计：`_verify_shapes.py` [32]~[38]、`_verify_shapes_qml.py` [4b]~[4d]/[S1]/[S2] 等）。
 
 
 ## 截图路径（前端）
-- 本轮 QML 改动仅 `ShapeMenu.qml` 的 `chipRow.spacing: 3 → 0` 与设置页新增一行；未单独截图
-  （间距变化已由 QML 套件的胶囊/指示条几何断言覆盖；如需目视可跑 `DM_SHOT=1`）
-- 面板/弹层: 沿用上一轮 `_dev/_dev_out/datamanager*.png`
+- 本轮**无 QML 改动**（只改速度→压力的三个常数），不需要截图；
+  粗细变化的端到端效果用 `_verify_shapes.py` [38] 的"同点列只改时间戳 → 墨量 609 vs 403"锁死。
+  人工目视可用真实库导出笔划后按 4x 渲染旧/新中心线对比（本轮验证图只写临时目录，未入库）。
 
 ## Reviewer 结论
 - 状态: **待审**（本轮由 Orchestrator 自测完毕，尚未派发 Reviewer）
 - 轮次: 0
 - 阻断项: 待填
-- 放行条件: 待填。自测已确认：六套回归全 PASS、render 无差异、[U] 10 + [S1] 8 条新断言全 PASS
+- 放行条件: 待填。自测已确认：六套回归全 PASS、render 差异全 0、[32] 2 条新断言全 PASS。
 
 ## 未决问题
-- 本轮新增：**历史库未回溯压缩**——取 2 位小数只对**新写入**生效；现有库里仍有大量超精度小数
-  （实测 `canvas_1789188905382.db` 1,476 个、`canvas_1789197608230.db` 67,976 个坐标超 2 位）。
+- **稀疏快速笔迹的"折线感"（已排查，根因在输入侧）**：副本当前页每笔只有 3~19 个采样点
+  （中位间距 47~177px、最长 388px）。采样点之间本来就是直线，任何重建都无法凭空补出弯曲；
+  渲染忠实于 CR 曲线（顶点切线夹角 0.000°）。之所以这么稀，是**每来一个 move 就整条重画**
+  （轮廓重建 + 整幅 `QImage.copy()` + 整幅纹理重传）→ 事件循环忙时 **Windows/Qt 会把
+  中间的鼠标移动合并丢掉**。要根治只能降单帧成本（增量重绘 / 活动笔划独立小图层），
+  或改用 `QTabletEvent`/原生 Windows Ink 取笔输入。
+  注：本工作区的 `main.py` 目前**没有**上一轮的重绘节流改动（已被回退），
+  所以这条仍未缓解。
+- **笔迹跟手/延迟**——按影响从大到小：
+  1. 每个 move 都重建**整条**活动笔划的 perfect-freehand 轮廓（`id is None` 不缓存，O(n)）：
+     `_redraw_active` 1.9ms@30 点 → 6.6ms@960 点（1536x960）；4K 下 n=240 就 8.4ms。
+  2. 每个 move 都 `_base.copy()` 整幅画布：0.9ms@1536x960、6.4ms@4K。
+  3. 每个 move 都改 `Image.source` → Qt 重新上传整幅画布纹理：1920x1080 约 8MB/帧、
+     4K 约 33MB/帧。
+  4. `imageVersionChanged` 同时通知 21 个属性（多数是形状工具用）。
+  5. `MouseArea` 拿不到数位板原生压力（压力靠速度模拟）。
+  6. `MouseArea` 拿不到数位板原生压力（压力靠速度模拟），Windows 笔输入走兼容鼠标事件；
+     若要更低延迟/真实压感，需要 `PointerHandler` / `QTabletEvent` 甚至原生 Windows Ink。
+  7. `_v2c`/`_c2v` 本身只是算术；缩放 ≠1 时 `_apply_view` 打开 `SmoothPixmapTransform` 会额外增加重采样成本。
+- **历史库未回溯压缩**：坐标取 2 位小数只对**新写入**生效；现有库仍有大量超精度小数。
   如需瘦身要额外做一次性迁移（重写 `points`），这属改写用户数据，**未获授权前不做**。
-- 本轮新增：`figureAngleAnchor` 的「角平分线 28px」与 `hitLineEndpoint` 的「16px 命中半径」仍是**画布单位**
-  （缩放 ≠1 时屏幕上会等比放大/缩小）→ 若要求 UI 尺寸恒定，需改成除以 `viewScale`。
-- 本轮新增：缩略图/烘焙图分辨率 = 视口的**画布**分辨率（缩放 >1 时放大略软）；后续若要求极清晰，
+- 缩略图/烘焙图分辨率 = 视口的**画布**分辨率（缩放 >1 时放大略软）；后续若要求极清晰，
   可把 `_apply_view` 的 scale 提到屏幕 DPR。
-- ✅ 已解决（2026-10-31）：`figureAngleAnchor` 的 28px 与 `hitLineEndpoint` 的 16px 已改为**屏幕像素恒定**
-  （画布单位 = `28 / viewScale`、`16 / viewScale`）。新增 3 条断言锁死（`_verify_bugfix.py` [8]）。
 - 文件管理页「保存 / 另存至 / 导出图片」三个选项卡仍是占位，功能未实装。
-- ✅ 已解决（2026-10-31）：`ShapeMenu.qml` 的 `chipRow.spacing` 经作者确认为 **0 才是设计预期**，
-  已把工作区源码也改成 0 → 源码与安装副本字节一致，**不再有“单向例外”文件**，同步恢复为直接覆盖。
-- `v1.1.0-alpha` 之后的改动已提交（`f7ffc6d`）但未打 tag；下一版号（`1.1.1` 还是 `1.2.0`）待作者决定。
+- `v1.1.0-alpha` 之后的改动已提交（`f7ffc6d` / `dfd176a` / `31ddd4e`）但未打 tag；
+  下一版号（`1.1.1` 还是 `1.2.0`）待作者决定。
 
 ## 变更记录
+- 2026-12-05 · **标定"书写速度 → 笔触粗细"曲线（原来几乎总是最粗）**。用户反馈：
+  实际书写时笔触几乎永远是最粗，只有飞快地画才变细。
+  根因（实测旧曲线：`p = 1 - t^0.85`，`v_slow=60 / v_fast=1800`）：
+  - 300px/s 时压力 **0.83** → 线宽 0.66（最粗 0.75 的 88%）；
+  - 400px/s 时 **0.77** → 0.64（85%）；
+  - 要 1200px/s（飞快）才降到 0.36 → 线宽 0.43（57%）。
+  真机正常书写多在 200~800px/s，因此"看不出变化"。
+  修法：`_PEN_SPEED_MAP_CFG` 三档统一改为 `curve = 0.50`（≈ 1-sqrt(t)）并大幅下调
+  v_fast —— soft `30/2000`、standard `20/1100`、sensitive `10/700`。
+  标定后（标准档）：20px/s 压力 1.00（线宽 0.75）、100 → 0.62、200 → 0.56、400 → 0.48、
+  600 → 0.41、800 → 0.36、1100+ → 0.29，即在常见书写区间就有 2 倍左右的粗细差。
+  公式/下限（0.08）/EMA/起始窗口均不变，三档顺序（soft ≥ standard ≥ sensitive）保持。
+  断言：`_verify_shapes.py` 新增 **[38] 7 条**（慢写最粗、300px/s 线宽 ≤75%、800px/s ≤52%、
+  0~2200 严格单调、三档顺序、最细下限、**同点列只改时间戳**的端到端墨量 609→403）。
+  六套回归 + render 全通过。`main.py` 已同步安装副本。**未提交 git**。
+- 2026-12-05 · **多指橡皮：每指一个指示圆 + 按面积缩放 + 近邻合并成大橡皮**（用户三点）。
+  ① QML 把单个 `eraserIndicator` 改成 `Repeater`（`root.eraserCircles`），多指时每个触控点
+  一个圆；鼠标路径仍是 1 个（宽 32，现按屏幕 px 换算成画布单位）。
+  ② 尺寸 = `max(32, 触控点直径 * 1.25)`（`ellipseDiameters`（Qt6 接触椭圆）→ `diameter` → `area` 依次取，
+  上限 160）→ 接触面越大橡皮越大，**永不小于默认 32**。
+  ③ `touchDrawArea` 按"与组中心距离 < 72px"贪心聚类：≥2 指的组交后端 `beginEraserCluster/
+  moveEraserCluster/endEraserCluster`，位置 = 这组触控点的外接圆圆心、直径 = 恰好圈住它们；
+  成员变化（合并/拆分）时旧单元关闭、新单元重建，其余只移动。
+  后端：`_apply_eraser` 重构为 `_apply_erasers([...])` 的包装——一次处理多个橡皮（可不同
+  宽度），只重建一次、只压一条撤销；大橡皮宽度变化时预览按"同宽连续段"拆成多笔
+  （`_live_strokes()` 一并返回，由 `_redraw_active` 以 Clear 合成重画），提交时合成一次擦除。
+  修复：`_apply_erasers` 的 ribbon 缓存键必须含橡皮序号（同宽的两个橡皮中心线不同，
+  只按宽度缓存会复用错路径 → 第二个橡皮不生效，已用多条橡皮断言抓出）。
+  接触面按 `ellipseDiameters`(Qt6 接触椭圆) → `diameter` → `area` 依次取（`_verify_shapes_qml.py` [4d] 有 40x40 → 直径 50 的断言）。\n  验证：`_verify_shapes.py` [37] 6 条、`_verify_shapes_qml.py` [4d] 13 条全 PASS；
+  六套回归 + render 全通过。`main.py`（MD5 `5FDB15EA7900875902DD03A46747FA75`）/
+  `qml/SpecialModeWindow.qml`（MD5 `B862F27179BF0471828C651D1FE42978`）已同步安装副本。
+  **未提交 git**。
+- 2026-12-05 · **圈选虚线平滑 + 笔/橡皮多指触控**（用户两项优化）。
+  ① 圈选：新增 `_smooth_closed_path()`——原始鼠标路径按弧长抽稀到 ≥10px 锚点后，用与笔迹
+  同一套向心 CR **环绕闭合**重采样成 ≤4px 的折线（首尾接缝也平滑）。平滑后的多边形同时用于
+  命中判定与 QML 显示（新增 `selectionLassoPath` + `lassoPathChanged`，`SelectionOverlay` 的
+  `lassoCanvas.points` 改为绑定它）→ 所见即所得。包围盒任一轴 <40px 的极小圈选不平滑（保持
+  原判定边界，避免影响现有极小残段用例）。实测锯齿圆：最大转角 65.6° → 22.4°。
+  ② 多指：QML 新增 `touchDrawArea`（`MultiPointTouchArea`，z52、`mouseEnabled:false`），
+  只在笔/橡皮工具启用；每指用 `pointId` 走 `beginStrokeT/moveStrokeT/endStrokeT/cancelStrokeT`。
+  后端把"进行中笔划"从单条 `_active` 推广为 `_live_strokes()`（单指 + `_touch_strokes` 按开始序号），
+  `_redraw_active()` 以 `_base`（仅完成笔划）为底重画全部在画笔划；新增 `_live_begin()` /
+  `_live_commit_finish()` 管理底图。压力曲线抽成 `_pressure_step()`，两指手感与单指一致。
+  **撤销顺序 = 各指 `endStrokeT` 的时刻**（每指结束才 append + push 一次 add/erase）。
+  切换工具时 QML 把仍在画的手指收尾（`Connections.target: lessonsBackend`），避免后端残留。
+  其它工具（圈选、图形）触控区禁用 → 触摸回落为合成鼠标事件，单指行为不变。
+  六套回归 + render 全通过；`main.py` / 两个 QML 已同步安装副本。**未提交 git**。
+- 2026-12-05 · **修几何退化：稀疏快速笔迹在"折返采样"处的针尖/小环**。用户反馈"绘制较快、
+  采样率较低时，各采样点之间出现不平滑折线"，要求排查（数据仍在安装副本 `data/`）。
+  用副本 `canvas_1794844278627.db`（当前页 10 笔 105 点）逐项核对：
+  ① 采样确实极稀：每笔 3~19 点，中位间距 47~177px、最长 388px；
+  ② 渲染忠实于 CR：真实曲线叠在渲染结果上完全重合，各顶点切线夹角 0.000°；
+  ③ 但 `长段→极短段(2.4px)→长段`（笔尖原地折返）会让极短段两侧切向量与弦**反向**，
+  三次贝塞尔折回 → 实测曲率半径 **0.01px**（针尖/小环）。
+  修法：`_cr_bezier()` 末尾做**反向臂修正**——臂与弦点积 < 0 时把该臂改成"沿弦 1/3"；
+  凸曲线（圆/椭圆/抛物线段）臂永远与弦同向，修正永不触发（断言：控制点与未修正公式差 0）。
+  实测效果：strokes 2/5 的最小曲率半径 0.01→1.89px / 0.02→11.44px，其余笔画不变。
+  断言：`_verify_shapes.py` 新增 **[34] 3 条**。六套回归 + render 全通过。
+  `main.py`（MD5 `88C6579C4A7E1410F6207DB45177AEA1`）已同步安装副本。**未提交 git**。
+- 2026-12-05 · **绘制延迟优化（几何热路径微优化 + 活动笔划重绘节流）**——⚠️ **已从工作区回退**
+  （作者把这部分连同 `_LIVE_REDRAW_INTERVAL_MS` / `set_live_redraw_interval` 一起撤掉了）。
+  实证数据留档：960 点笔划的轮廓重建 5.31→4.54ms；240Hz 输入下 400 点笔划重绘 399→200 次、
+  事件落后峰值 21.8→3.8ms。若将来需要重新启用，改动点是 `moveStroke` 的手绘分支 +
+  `endStroke`/`cancelStroke`/`clearAll`/`load_strokes` 的 flush/cancel。
+- 2026-12-05 · **笔迹连线曲线更圆润（不增加跟手延迟）**。用户反馈当前曲线“稍微有点保守”。
+  根因：中心线是向心 Catmull-Rom（α=0.5）→ 三次贝塞尔，教科书 CR 在等距采样下臂长恒为
+  **弦长/3**（约对应 55°~60° 弧），而书写常见弯道是 90°~120° → 曲线贴着折线走、转角偏紧。
+  修法：`main.py` 新增 `_CR_ROUNDNESS = 1.3`，`_cr_bezier()` 两侧控制臂先乘该系数再钳制；
+  等距臂长 ≈0.43 弦长（贴合 ~115° 弧的理想三次贝塞尔）。防打结钳制上限 `_CR_ARM_LIMIT`
+  由 0.55 提到 0.70（放大后仍需钳制病态采样）：相对弦偏离上界 <0.53 弦长，仍不可能回环。
+  **只放大控制臂、不增加采样点** → 离散化点数与轮廓重建耗时基本不变，不引入额外延迟。
+  断言：`_verify_shapes.py` 新增 **[32] 2 条**（90° 弧中点偏离 +30% 证明更舒展；
+  500px 大跳夹 4.7px 极小段最大偏离 0.311 弦长、最大转角 148.3 度，不打结）。
+  六套回归全 PASS、render 差异全 0（`circle 1.049` / `hyp 1.011` 基线不变）。
+  同时把绘制延迟因素量化并记入「未决问题」（活动笔划整条重建、整幅图 copy、整幅纹理重传、
+  21 个属性同刷、无帧合并、MouseArea 无原生压感等）。`main.py`（MD5
+  `2A7B121F3C99E035186BE3DBBCE1D69F`）已同步安装副本，两侧一致。**未提交 git**。
+- 2026-10-31 · **修 bug（续）：点空白仍然不失焦——兑底区覆盖太小**。用户反馈“问题依旧”。
+  用**真实鼠标点击**复现（`QTest.mouseClick` 打在对话框坐标上）确认上一版只修好了一半：
+  兑底 `MouseArea` 铺在 `pageWrap`（设置页）**背后**，而设置页高度 316 < Flickable 视口 352，
+  点“标题行空白”与“页面底部留白”都**收不到点击** → 焦点依旧留在输入框（实测两处 `activeFocus=True`）。
+  修法：把兑底区移到 `contentItem` **最上层**并铺满（`contentItem` 改为 `Item{ ColumnLayout{...} + MouseArea }`），
+  `onPressed` 里**先 `mouse.accepted = false`（不消费事件、透传给下面的控件）**再把焦点交回页面根；
+  并再向外扩 `anchors.margins: -30` —— Dialog 自身有内边距（实测左右各 24），那一圈也是“点别处”。
+  副作用排查（均实测通过）：点回输入框仍能拿焦点、侧边栏点项仍能切页、底部「关闭」按钮仍可按且有按下反馈、
+  展开后页面仍能拖拽滚动（`contentY` 0 → 16 = 最大可滚距离）。
+  断言：`_verify_shapes_qml.py` [S2] 重写为 **16 条**，全部用真实点击/真实按键（Ctrl+A 全选后键入）：
+  兑底区 ≥ 内容区 + 48px；点进框得焦；键入 24 即落库；回车失焦；
+  **点标题行 / 点右下角留白 / 点侧边栏空白 / 点对话框内边距 → 各自失焦并保存（26/28/31/33）**；
+  重新点回框仍得焦；侧边栏切页仍生效（currentIndex → 0）；SpinBox 输入即落库、回车失焦、点空白失焦并保存（5）；
+  底部「关闭」按钮 `down=True` 且能关掉对话框。
+  六套回归全 PASS、`_render_menu.py` 差异全 0（`circle 1.049`/`hyp 1.011` 基线不变）。
+  `qml/SettingsDialog.qml`（MD5 `CA8379707661AC76393525B41A4F162D`）已同步安装副本，
+  **全部 35 个 py/qml 文件与副本 MD5 一致**。**未提交 git**。
 - 2026-10-31 · **修 bug：设置页所有文本框「输入完按回车 / 点其它空白位置后焦点仍留在框里，值没保存」**。
   根因有两条：① Qt Controls 的 `TextField`/`SpinBox`/`ComboBox` **不会**在回车时自己放开焦点
   （`editingFinished` 不等于失焦），而我们的保存依赖失焦 → 值就悬在那儿；

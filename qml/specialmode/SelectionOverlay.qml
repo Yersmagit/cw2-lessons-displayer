@@ -42,9 +42,12 @@ Item {
     // 精确满足"每段线是半径1px的圆、线间间隔2px"（Qt 不渲染零长度 dash，故手工画点）。
     Canvas {
         id: circleCanvas
+        objectName: "lassoCanvas"
         anchors.fill: parent
         visible: root.circling
-        property var points: []
+        // 路径由后端给出：圈选多边形已按向心 CR 平滑（与笔迹同一套曲线），
+        // 判定用的也是这条平滑路径 → 蓝色虚线/填充与最终选中范围一致。
+        property var points: whiteboardBackend.selectionLassoPath
         onPointsChanged: requestPaint()
         function drawDots(ctx, pts) {
             // 批量绘制：所有圆点收进同一条 Path 后只 fill 一次（原来每个圆点
@@ -106,7 +109,6 @@ Item {
             circling = false
             root.circling = false
             pts = []
-            circleCanvas.points = []
             // 形状线端点手柄命中 → 进入端点拖拽（本 MouseArea 全程持有 grab，
             // 不会因手柄项被 Repeater 重建而中断）
             root.tryBeginEndDrag(Qt.point(mouse.x, mouse.y))
@@ -129,7 +131,6 @@ Item {
                 pts.push([mouse.x, mouse.y])
             }
             whiteboardBackend.updateSelection(pts)
-            circleCanvas.points = pts.slice()
         }
         onReleased: {
             if (root._endDrag) {
@@ -144,7 +145,6 @@ Item {
             circling = false
             root.circling = false
             pts = []
-            circleCanvas.points = []
         }
         onCanceled: {
             if (root._endDrag) {
@@ -154,7 +154,6 @@ Item {
             circling = false
             root.circling = false
             pts = []
-            circleCanvas.points = []
             whiteboardBackend.cancelSelection()
         }
     }

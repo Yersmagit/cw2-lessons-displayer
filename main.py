@@ -126,10 +126,16 @@ def _pen_display_color(logical, light):
 # 78px → 笔迹自己绕出一个圈（"打结"）。全笔 215 段里有 17 段过冲超过弦长 30%。
 # 向心参数化（α=0.5）可证明不产生尖点与自交回环，从根本上消除打结。
 _CR_ALPHA = 0.5
+# 控制臂长的"圆润度"：向心 CR 在等距采样下的臂长恒为弦长/3，对应圆弧约 60° 的曲率；
+# 实际书写的弯道多在 90°~120°，教科书 CR 会显得"贴着折线走"、偏保守。乘 1.3 后
+# 等距臂长 ≈0.43×弦长，正好贴合 ~115° 圆弧（理想三次贝塞尔臂长所要求的比例），
+# 弯道更舒展、转角过渡更自然；且只放大控制臂、不增加采样点，不引入任何跟手延迟。
+_CR_ROUNDNESS = 1.3
 # 控制点臂长相对弦长的上限：兜底消除"大跳夹极小段"这类病态采样下的残留回环。
-# 取 0.55 时曲线相对弦的偏离有严格上界 ≈0.41×弦长（不可能出现肉眼可见的圈）；
-# 而正常曲率的稀疏采样（R=400 圆、弧长 260px）臂长/弦长仅 ≈0.26，完全不受影响。
-_CR_ARM_LIMIT = 0.55
+# 圆润度放大后再钳制，取 0.70（未放大前的 0.55 会把弯道收益整体钳掉一部分）：
+# 曲线相对弦的偏离上界仍 <0.53×弦长（不可能出现肉眼可见的圈）；正常曲率的稀疏
+# 采样（R=400 圆、弧长 260px）臂长/弦长仅 ≈0.26×1.3≈0.34，完全不受影响。
+_CR_ARM_LIMIT = 0.70
 # 贝塞尔离散化容差（px）：自适应细分使"弦到曲线"的最大偏差不超过该值。
 # 0.25px 远小于 1px 像素，肉眼绝无折线；同时它是细分的**收敛条件**，
 # 直线段只需 1 步（原来固定 6 步，在 750px 的大跳段上等于 125px 一根折线 ——
@@ -161,15 +167,21 @@ def _cr_bezier(p0, p1, p2, p3, alpha=_CR_ALPHA):
     """向心 Catmull-Rom：由相邻四点求 p1→p2 段的三次贝塞尔控制点 (c1, c2)。
 
     节点间距取 |Δ|^alpha（alpha=0.5 即向心）；p1/p2 处的切向量按节点参数求导，
-    再换算到本段参数域（乘 (t2-t1)/3）。端点用"相邻点自身"补点（节点差被钳到
-    极小值），使首末段自然退化为沿弦 1/3 处的直线贝塞尔——端部无切线突变。
+    再换算到本段参数域（乘 (t2-t1)/3），最后按 _CR_ROUNDNESS 放大臂长让弯道更圆润。
+    端点用"相邻点自身"补点（节点差被钳到极小值），使首末段自然退化为沿弦 1/3
+    处的直线贝塞尔——端部无切线突变（放大臂长沿弦方向，不改变首末段形状）。
 
     最后把两侧控制点臂长钳制到 ≤ _CR_ARM_LIMIT × 弦长：这是**消除打结的关键**
     兜底。真机数据在快速书写时会出现"大跳（500~750px）夹极小段（4.7px）"的采样
     （多点触控/高采样率设备的成对上报），此时向心参数化仍会让 4.7px 的短段获得
     约 20px 的臂长、冲出 ~12px 的小圈。钳制后曲线相对弦的偏离有严格上界
-    （≈0.75×0.55=0.41 倍弦长），肉眼不可能看到回环；而正常曲率的采样
-    （圆 R=400 稀疏采样时臂长/弦长 ≈ 0.26）远未触及该上限，不受影响。
+    （≈0.75×0.70=0.53 倍弦长），肉眼不可能看到回环；而正常曲率的采样
+    （圆 R=400 稀疏采样时臂长/弦长 ≈ 0.26×1.3≈0.34）远未触及该上限，不受影响。
+
+    最后一层兜底是**反向臂修正**：把与弦方向相反的控制臂改走"沿弦 1/3"。稀疏快速
+    书写（笔尖在原地折返）会产生"长段夹 2~3px 极短段"的采样，短段两侧的切向量正好
+    与弦反向 → 三次贝塞尔折回成针尖/小环（实测曲率半径 0.01px）。凸曲线的臂永远
+    与弦同向，因此圆/椭圆/抛物线等不受影响。
     """
     d0 = math.hypot(p1[0] - p0[0], p1[1] - p0[1]) ** alpha or 1e-6
     d1 = math.hypot(p2[0] - p1[0], p2[1] - p1[1]) ** alpha or 1e-6
@@ -183,10 +195,12 @@ def _cr_bezier(p0, p1, p2, p3, alpha=_CR_ALPHA):
     m1y = (p2[1] - p0[1]) / (t2 - t0)
     m2x = (p3[0] - p1[0]) / (t3 - t1)
     m2y = (p3[1] - p1[1]) / (t3 - t1)
-    a1x, a1y = m1x * k, m1y * k
-    a2x, a2y = m2x * k, m2y * k
+    a1x, a1y = m1x * k * _CR_ROUNDNESS, m1y * k * _CR_ROUNDNESS
+    a2x, a2y = m2x * k * _CR_ROUNDNESS, m2y * k * _CR_ROUNDNESS
     # 臂长钳制（保持方向、只缩短）→ 曲线不会绕回自身
-    chord = math.hypot(p2[0] - p1[0], p2[1] - p1[1])
+    chord_dx = p2[0] - p1[0]
+    chord_dy = p2[1] - p1[1]
+    chord = math.hypot(chord_dx, chord_dy)
     limit = _CR_ARM_LIMIT * chord
     if limit > 0.0:
         n1 = math.hypot(a1x, a1y)
@@ -199,6 +213,17 @@ def _cr_bezier(p0, p1, p2, p3, alpha=_CR_ALPHA):
             s = limit / n2
             a2x *= s
             a2y *= s
+    # 反向臂修正：臂与弦反向时三次贝塞尔会"绕出一圈"（针尖/小环）。真机快速书写
+    # 会出现"长段夹极短段"的采样（如 57px→2.4px→51px，笔尖在原地折返），此时笔触
+    # 在该短段处方向反转、切向量正好与弦相反 → 实测曲率半径掉到 ≈0.01px，画面上
+    # 是一个突兀的针尖/小圈（用户反馈的"采样点处不平滑折线"）。这里把反向的臂改成
+    # 沿弦 1/3（等于这一段不走切线、按直线贝塞尔过渡），正常笔画不会触发（凸曲线的
+    # 臂永远与弦同向），因此不影响圆滑度。
+    if chord > 1e-9:
+        if a1x * chord_dx + a1y * chord_dy < 0.0:
+            a1x, a1y = chord_dx / 3.0, chord_dy / 3.0
+        if a2x * chord_dx + a2y * chord_dy < 0.0:
+            a2x, a2y = chord_dx / 3.0, chord_dy / 3.0
     return ((p1[0] + a1x, p1[1] + a1y), (p2[0] - a2x, p2[1] - a2y))
 
 
@@ -328,14 +353,20 @@ def _stroke_dense_points_p(points, steps=None):
 
 # 无压感设备的"速度→粗细（压力）"映射参数（单独为不支持压感的设备优化）。
 # 书写速度越快压力越低（笔触越细）、越慢压力越高（笔触越粗）。
-# 每档灵敏度：v_slow=低于此速度保持全粗、v_fast=高于此速度达到最细、curve=压力响应曲线指数
-# （指数越小，慢速段保留越久、快速段才明显变细；指数越大，速度一快就迅速变细）。
+# 每档灵敏度：v_slow=低于此速度保持全粗、v_fast=高于此速度达到最细、curve=响应曲线指数。
+# p = 1 - t^curve，t = clamp((v - v_slow) / (v_fast - v_slow))。
+# ⚠️ 旧值（standard: v_slow=60 / v_fast=1800 / curve=0.85）太钝：真机正常书写 300~400px/s
+# 时压力仍有 0.78~0.83（线宽只比最粗细 10%~13%），要到 1200px/s 以上才明显变细 →
+# 用户反馈"笔触永远是最粗的，只有飞快地画才变细"。现改为 curve=0.5（≈ 1-sqrt(t)）
+# + 大幅降低 v_fast，让常见的 200~800px/s 区间就有明显粗细变化。
+# 标准档稳态线宽（1.00 = 最粗 width*0.75，0.29 = 最细 width*0.29）：
+#   20px/s → 0.75（最粗）  100 → 0.62  200 → 0.56  400 → 0.48  600 → 0.41  800 → 0.36  1100+ → 0.29
 _PEN_SPEED_MAP_CFG = {
-    "soft":      {"v_slow": 40.0,  "v_fast": 2800.0, "curve": 0.55},
-    "standard":  {"v_slow": 60.0,  "v_fast": 1800.0, "curve": 0.85},
-    "sensitive": {"v_slow": 90.0,  "v_fast": 1100.0, "curve": 1.35},
+    "soft":      {"v_slow": 30.0, "v_fast": 2000.0, "curve": 0.50},
+    "standard":  {"v_slow": 20.0, "v_fast": 1100.0, "curve": 0.50},
+    "sensitive": {"v_slow": 10.0, "v_fast": 700.0,  "curve": 0.50},
 }
-_PEN_SPEED_MAP_MIN_P = 0.08   # 最快速度时的最细压力（粗细 ≈ width*(0.5 - thinning*(0.5-p))）
+_PEN_SPEED_MAP_MIN_P = 0.08   # 最快速度时的最细压力（粗细 ≈ width*(0.25 + 0.5*pressure)）
 _PEN_SPEED_MAP_EMA = 0.5      # 瞬时速度 EMA 平滑系数（抗采样抖动；越大收敛越快、越小越平滑但略滞后）
 _PEN_START_SAMPLES = 5        # 落笔起始采样帧数：用前 N 段平均速度定起始粗细
                               # ——起点粗细 = 落笔那一刻的真实速度（静止→粗、正常→适中、
@@ -347,15 +378,109 @@ def _pressure_from_speed(speed, sensitivity="standard"):
     """速度 → 压力（粗细）映射：无压感设备的专用曲线。
 
     speed 为移动速度(px/s)；返回 [MIN_P, 1.0] 的压力值（越大越粗）。
-    - soft:      慢速段保留更久，快速段才明显变细（适合抖动较大的鼠标/触摸）
-    - standard:  线性渐变，常规书写感（默认）
-    - sensitive: 速度一快就迅速变细，速度变化表现最夸张（适合稳定输入）
+    线宽 = width*(0.25 + 0.5*pressure)（perfect-freehand，thinning=0.5）。
+    - soft:      同速度下更粗（慢写/抖动大时更宽容，快速段才明显变细）
+    - standard:  日常书写手感（默认）
+    - sensitive: 同速度下更细（快慢变化表现最夸张）
     """
     cfg = _PEN_SPEED_MAP_CFG.get(sensitivity, _PEN_SPEED_MAP_CFG["standard"])
     t = (speed - cfg["v_slow"]) / (cfg["v_fast"] - cfg["v_slow"])
     t = 0.0 if t <= 0.0 else (1.0 if t >= 1.0 else t)
     p = 1.0 - (t ** cfg["curve"])
     return _PEN_SPEED_MAP_MIN_P + (1.0 - _PEN_SPEED_MAP_MIN_P) * p
+
+
+def _pressure_step(state, dist, dt, enabled, sensitivity="standard"):
+    """推进一次"速度 → 压力"状态（单指与多指共用，保证两支笔手感一致）。
+
+    state = {"speed_ema", "last_pressure", "start_win"}；就地更新并返回新压力。
+    start_win 非 None 表示仍在落笔起始窗口（用前 N 段平均速度定起始粗细）。
+    """
+    inst = (dist / dt) if dt > 0.001 else 0.0
+    win = state.get("start_win")
+    if win is not None:
+        win.append(inst)
+        avg = sum(win) / len(win)
+        state["speed_ema"] = avg
+        if len(win) >= _PEN_START_SAMPLES:
+            state["start_win"] = None
+        state["last_pressure"] = (_pressure_from_speed(avg, sensitivity)
+                                  if enabled else 0.5)
+        return state["last_pressure"]
+    state["speed_ema"] = (_PEN_SPEED_MAP_EMA * inst
+                          + (1.0 - _PEN_SPEED_MAP_EMA) * state["speed_ema"])
+    if enabled:
+        p = _pressure_from_speed(state["speed_ema"], sensitivity)
+        state["last_pressure"] = 0.5 * state["last_pressure"] + 0.5 * p
+    else:
+        state["last_pressure"] = 0.5
+    return state["last_pressure"]
+
+
+# ---------- 圈选路径平滑 ----------
+# 圈选的蓝色虚线原来是逐 2px 采样的**原始鼠标折线**：抖动与转角原样保留，速度快时
+# 看起来像锯齿多边形。这里抽稀到 ≥10px 的锚点后，用与笔迹同一套向心 CR 重采样成
+# ≤4px 的密集折线（环绕闭合，首尾无接缝）→ 曲线经过每个锚点、形状不失真。
+# 判定与显示用同一条平滑路径（所见即所得）。太小的圈选（包围盒任一轴 <40px）不平滑：
+# 圆角/抽稀对极小图形意义不大，反而会改变判定边界。
+_LASSO_SMOOTH_MIN_WH = 40.0
+_LASSO_SMOOTH_STEP = 10.0
+_LASSO_SMOOTH_MAX_GAP = 4.0
+
+
+def _smooth_closed_path(points):
+    """把闭合鼠标路径平滑成向心 CR 密集折线，返回 (path, applied)。
+
+    输入/输出都是画布坐标 [[x, y], ...]（不闭合收尾重复点）。点太少、退化或
+    包围盒过小时原样返回并 applied=False。
+    """
+    if not points:
+        return [], False
+    pts = [[float(p[0]), float(p[1])] for p in points]
+    while len(pts) > 1 and math.hypot(pts[-1][0] - pts[0][0],
+                                      pts[-1][1] - pts[0][1]) < 0.01:
+        pts.pop()
+    if len(pts) < 4:
+        return pts, False
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    if (max(xs) - min(xs)) < _LASSO_SMOOTH_MIN_WH \
+            or (max(ys) - min(ys)) < _LASSO_SMOOTH_MIN_WH:
+        return pts, False
+    # ① 按弧长抽稀（保留形状）：相邻锚点间距 ≥ step
+    anchors = [pts[0]]
+    for p in pts[1:]:
+        q = anchors[-1]
+        if math.hypot(p[0] - q[0], p[1] - q[1]) >= _LASSO_SMOOTH_STEP:
+            anchors.append(p)
+    if len(anchors) < 3:
+        return pts, False
+    # ② 环状扩展（前补 1 个、后补 2 个锚点）→ 首尾接缝也走 CR，无折角
+    n = len(anchors)
+    ext = [anchors[-1]] + anchors + [anchors[0], anchors[1]]
+    out = [anchors[0]]
+    for s in _cr_segments(ext):
+        if s.i < 1 or s.i > n:
+            continue
+        chord = math.hypot(s.x1 - s.x0, s.y1 - s.y0)
+        steps = s.steps
+        if chord > _LASSO_SMOOTH_MAX_GAP:
+            need = int(math.ceil(chord / _LASSO_SMOOTH_MAX_GAP))
+            if need > steps:
+                steps = need
+        for k in range(1, steps + 1):
+            t = k / steps
+            mt = 1.0 - t
+            out.append([
+                mt ** 3 * s.x0 + 3 * mt * mt * t * s.c1x
+                + 3 * mt * t * t * s.c2x + t ** 3 * s.x1,
+                mt ** 3 * s.y0 + 3 * mt * mt * t * s.c1y
+                + 3 * mt * t * t * s.c2y + t ** 3 * s.y1,
+            ])
+    while len(out) > 1 and math.hypot(out[-1][0] - out[0][0],
+                                      out[-1][1] - out[0][1]) < 0.01:
+        out.pop()
+    return out, True
 
 
 # ---------- 形状笔（线型）----------
@@ -3888,6 +4013,7 @@ class WhiteboardBackend(QObject):
 
     imageVersionChanged = Signal()
     selectionChanged = Signal()      # 选择状态/矩形/共同样式变化
+    lassoPathChanged = Signal()      # 圈选路径（平滑后）变化 → QML 重绘画布
     canUndoChanged = Signal()        # 撤销栈变化
     pageChanged = Signal()           # 页数/当前页变化（翻页/加页/撤销清屏等）
     thumbsChanged = Signal()         # 页面缩略图版本变化（页内容完成性变化时刷新 QML 页面列表）
@@ -3913,6 +4039,14 @@ class WhiteboardBackend(QObject):
         self._speed_ema = 0.0    # 移动速度 EMA（抗采样抖动）
         self._start_win = None   # 落笔起始速度采样窗口（前 N 段平均速度 → 起始粗细）
         self._base = None        # 进行中笔划的基础图快照（仅含已完成笔划）
+        # 多指触控（交互智能平板同时多指书写）：pid → 每指独立的笔划状态
+        # {"stroke","last_pt","last_t","speed_ema","last_pressure","start_win","seq"}
+        self._touch_strokes = {}
+        # 多指合并成的"大橡皮"：cid → {"runs": [[seq, width, points], ...], "width", "last"}
+        # 一根手指那组触控点靠得很近时由 QML 合并成一个，宽度/位置由 QML 现算下发
+        self._eraser_clusters = {}
+        self._live_seq = 0        # 进行中笔划的开始序号（决定实时叠放顺序）
+        self._active_seq = 0
         self._store = None
         self._screen = (0, 0, 1.0, "")   # (宽, 高, dpr, mode) 逻辑像素
         self._canvas_size = (1, 1)
@@ -3929,7 +4063,9 @@ class WhiteboardBackend(QObject):
         self._selection = []       # 选中笔划 id 列表
         self._sel_active = False   # 是否已确认（松开鼠标后）
         self._sel_rect = None      # [x, y, w, h]
-        self._sel_poly = None      # 圈选中的多边形点 [[x,y], ...]
+        self._sel_poly = None      # 圈选中的多边形点 [[x,y], ...]（平滑后，用于判定与显示）
+        self._sel_poly_raw = None  # 原始鼠标多边形（未平滑；调试/回退用）
+        self._sel_path = None      # 圈选显示路径（画布坐标，平滑后的密集折线）
         self._sel_color = ""       # 选中笔划共同逻辑色（不同=空串）
         self._sel_width = 0        # 共同粗细（不同=0）
         self._sel_grid = None      # 圈选空间网格索引缓存（笔迹变化处置 None 失效）
@@ -4199,6 +4335,8 @@ class WhiteboardBackend(QObject):
         self._strokes = list(strokes or [])
         # 重新载入（进入特殊模式）→ 丢弃未完成的两阶段图形与进行中的笔划
         self._drop_focus_stage()
+        self._eraser_clusters.clear()
+        self._touch_strokes.clear()
         self._active = None
         self._base = None
         self._last_pt = None
@@ -4482,25 +4620,78 @@ class WhiteboardBackend(QObject):
                     _draw_stroke(p, s, self._light)
                 p.end()
 
-    def _redraw_active(self):
-        """把进行中的整笔（含全部采样点）用平滑贝塞尔路径重绘。
+    # ---------- 进行中的笔划（单指 + 多指触控共用同一套实时重绘）----------
+    def _next_live_seq(self):
+        self._live_seq += 1
+        return self._live_seq
 
-        每次 move 都以基础图快照（仅含已完成笔划）为底重画当前整笔，因此
+    def _live_strokes(self):
+        """按**开始顺序**返回进行中的全部笔划（单指 `_active` + 多指触控的每一指）。
+
+        叠放顺序 = 开始顺序（后落笔的盖在先落笔的上方），与提交后的 `_strokes`
+        顺序一致；多指同时书写时各路笔迹互不影响。
+        """
+        items = []
+        if self._active is not None:
+            items.append((self._active_seq, self._active))
+        for st in self._touch_strokes.values():
+            items.append((st["seq"], st["stroke"]))
+        # 多指合并成的"大橡皮"：按 run（同宽度的连续段）拆成多笔擦除预览，
+        # 由 `_redraw_active` 用 Clear 合成重画 → 与最终提交的擦除范围一致
+        for cid in self._eraser_clusters:
+            for _seq, _w, _pts in self._eraser_clusters[cid]["runs"]:
+                items.append((_seq, {"op": "eraser", "color": "", "width": _w,
+                                     "points": _pts}))
+        items.sort(key=lambda it: it[0])
+        return [s for _, s in items]
+
+    def _live_begin(self):
+        """开始一条进行中的笔划：确保底图快照存在（仅含已完成笔划）。
+
+        只在"当前没有任何进行中笔划"时才会真正拍快照（此时 `_image` 正好只含
+        已完成笔划）；已有进行中笔划时沿用同一张底图。
+        """
+        self._ensure_image()
+        if self._base is None:
+            self._base = self._image.copy()
+
+    def _live_commit_finish(self):
+        """一笔提交（加入 `_strokes` / 应用橡皮）后的收尾：重建底图并补画其余进行中笔划。
+
+        最后一个进行中笔划结束时清空底图（回到普通静态渲染）。
+        """
+        if self._live_strokes():
+            self._render_all()                # 已完成笔划重绘进 _image / _plain
+            self._base = self._image.copy()   # 新的底图（仅已完成笔划）
+            self._redraw_active()             # 仍在进行中的笔划盖回去
+            self._bump()
+        else:
+            self._base = None
+
+    def _redraw_active(self):
+        """把进行中的**所有**笔划（含全部采样点）用平滑贝塞尔路径重绘。
+
+        每次 move 都以基础图快照（仅含已完成笔划）为底重画当前全部笔划，因此
         实时显示与最终落盘/重放完全一致，绘制再快也圆滑无折线；橡皮（Clear
         合成）也天然正确——每次都从基础图重新推算出擦除区域。
+        多指触控时按开始顺序依次绘制各路笔划。
         """
-        if not self._active or self._base is None:
+        lives = self._live_strokes()
+        if not lives or self._base is None:
             return
         self._image = self._base.copy()
         p = QPainter(self._image)
         p.setRenderHint(QPainter.Antialiasing)
         self._apply_view(p)
         # 等长/平行命中的"这两边"先铺蓝色宽底，随后墨色盖回中间 → 只留两侧各 2px 蓝
-        self._draw_pf_highlight(p)
-        _draw_stroke(p, self._active, self._light)
+        if self._active is not None:
+            self._draw_pf_highlight(p)
+        for st in lives:
+            _draw_stroke(p, st, self._light)
         # 两阶段图形（双曲线）第二阶段：还要预览另外 3 笔（另一支 + 两条渐近线）
-        for extra in self._stage_preview_strokes():
-            _draw_stroke(p, extra, self._light)
+        if self._active is not None:
+            for extra in self._stage_preview_strokes():
+                _draw_stroke(p, extra, self._light)
         p.end()
 
     def _draw_pf_highlight(self, painter):
@@ -4930,13 +5121,13 @@ class WhiteboardBackend(QObject):
                         "color": color or "", "width": float(width),
                         "points": ([[float(x), float(y), 0.5]] if is_pen
                                    else [[float(x), float(y)]])}
+        self._active_seq = self._next_live_seq()
         self._last_pt = (float(x), float(y))
         self._last_t = time.time()
         self._speed_ema = 0.0
         self._last_pressure = 0.5
         self._start_win = []
-        self._ensure_image()
-        self._base = self._image.copy()   # 快照：仅含已完成笔划
+        self._live_begin()
         if not is_pen:
             self._redraw_active()
             self._bump()
@@ -5002,6 +5193,174 @@ class WhiteboardBackend(QObject):
         self._redraw_active()
         self._bump()
 
+    # ---------- QML 槽：多指触控（交互智能平板多指同时书写/擦除）----------
+    # 每指一个独立 pid（QML 的 TouchPoint.pointId）：状态完全独立（位置/时间/速度 EMA/
+    # 起始压力窗口），互不干扰；提交顺序 = 各指**抬起（结束）时刻**的顺序 —— 因为
+    # 每指在 endStrokeT 时才 append 到 `_strokes` 并 push 一次撤销，所以撤销栈的顺序
+    # 天然就是"画完的先后顺序"，与开始顺序无关。
+    # 圈选、图形等其它工具仍只走单指路径（QML 侧只在笔/橡皮工具启用触控区）。
+    @Slot(int, int, str, float, float, float)
+    def beginStrokeT(self, pid, op, color, width, x, y):
+        """某一指开始一笔（op 0=pen 1=eraser）。"""
+        pid = int(pid)
+        if pid in self._touch_strokes:
+            return
+        is_pen = (op == 0)
+        x, y = self._v2c(x, y)
+        self._touch_strokes[pid] = {
+            "stroke": {"op": "pen" if is_pen else "eraser",
+                       "color": color or "", "width": float(width),
+                       "points": ([[float(x), float(y), 0.5]] if is_pen
+                                  else [[float(x), float(y)]])},
+            "last_pt": (float(x), float(y)),
+            "last_t": time.time(),
+            "speed_ema": 0.0,
+            "last_pressure": 0.5,
+            "start_win": [],
+            "seq": self._next_live_seq(),
+        }
+        self._live_begin()
+        if not is_pen:
+            self._redraw_active()
+            self._bump()
+
+    @Slot(int, float, float)
+    def moveStrokeT(self, pid, x, y):
+        """某一指移动：追加采样点（压力按该指自己的速度曲线）。"""
+        state = self._touch_strokes.get(int(pid))
+        if state is None:
+            return
+        cur = self._v2c(x, y)
+        prev = state["last_pt"]
+        if abs(cur[0] - prev[0]) < 0.5 and abs(cur[1] - prev[1]) < 0.5:
+            return
+        state["last_pt"] = cur
+        stroke = state["stroke"]
+        if stroke["op"] == "eraser":
+            stroke["points"].append([cur[0], cur[1]])
+            self._redraw_active()
+            self._bump()
+            return
+        now = time.time()
+        dt = (now - state["last_t"]) if state["last_t"] else 0.016
+        state["last_t"] = now
+        dist = math.hypot(cur[0] - prev[0], cur[1] - prev[1])
+        first = len(stroke["points"]) == 1
+        pressure = _pressure_step(state, dist, dt,
+                                  self._speed_map_enabled, self._speed_map_sens)
+        if first:
+            # 起点圆头压力同步为起始段压力（与单指路径同规则）
+            stroke["points"][0][2] = pressure
+        stroke["points"].append([cur[0], cur[1], pressure])
+        self._redraw_active()
+        self._bump()
+
+    @Slot(int)
+    def endStrokeT(self, pid):
+        """某一指结束：与单指 endStroke 同一套提交语义（撤销按结束时刻入栈）。"""
+        state = self._touch_strokes.pop(int(pid), None)
+        if state is None:
+            return
+        stroke = state["stroke"]
+        if stroke.get("points"):
+            if stroke["op"] == "pen":
+                if len(stroke["points"]) == 1:
+                    self._redraw_active()
+                    self._bump()
+                if self._store:
+                    sid = self._store.add_stroke(stroke["op"], stroke.get("color"),
+                                                 stroke.get("width", 0.0),
+                                                 stroke["points"],
+                                                 stroke.get("style", ""))
+                    if sid is not None:
+                        stroke["id"] = int(sid)
+                        self._push_undo({"type": "add", "id": int(sid)})
+                self._strokes.append(stroke)
+                self._sel_grid = None
+                self._plain = None
+                self._bump_thumbs()
+            else:
+                op = self._apply_eraser(stroke)
+                if op:
+                    self._push_undo(op)
+        self._live_commit_finish()
+
+    @Slot(int)
+    def cancelStrokeT(self, pid):
+        """某一指被取消（如手势被系统打断）：丢弃该指，不落盘。"""
+        if self._touch_strokes.pop(int(pid), None) is None:
+            return
+        self._live_commit_finish()
+
+    @Slot()
+    def cancelAllStrokes(self):
+        """丢掉全部进行中的笔划（单指 + 多指 + 合并大橡皮）：切换工具/退出特殊模式时用。"""
+        self._eraser_clusters.clear()
+        self._touch_strokes.clear()
+        self._active = None
+        self._last_pt = None
+        self._base = None
+
+    # ---------- QML 槽：多指合并成"一个大橡皮" ----------
+    # QML 侧按"触控点中心距 < 72px"把橡皮手指聚成一组：一组 ≥2 指时不再各自擦，而是
+    # 由后端生成**一个大橡皮**（位置 = 这组触控点的外接圆圆心，直径 = 恰好圈住它们）——
+    # 与屏幕上的大橡皮指示圆完全一致。宽度随手指分开/靠近变化时，预览按"同宽连续段"
+    # 拆成多笔擦除（视觉上仍是连续的一圈），提交时合成**一次**修改（一条撤销）。
+    @Slot(int, float, float, float)
+    def beginEraserCluster(self, cid, width, x, y):
+        cid = int(cid)
+        if cid in self._eraser_clusters:
+            return
+        cx, cy = self._v2c(x, y)
+        w = max(float(width), 1.0)
+        self._eraser_clusters[cid] = {
+            "runs": [[self._next_live_seq(), w, [[cx, cy]]]],
+            "width": w,
+            "last": (cx, cy),
+        }
+        self._live_begin()
+        self._redraw_active()
+        self._bump()
+
+    @Slot(int, float, float, float)
+    def moveEraserCluster(self, cid, width, x, y):
+        state = self._eraser_clusters.get(int(cid))
+        if state is None:
+            return
+        cx, cy = self._v2c(x, y)
+        lx, ly = state["last"]
+        if abs(cx - lx) < 0.5 and abs(cy - ly) < 0.5:
+            return
+        state["last"] = (cx, cy)
+        w = max(float(width), 1.0)
+        if abs(w - state["width"]) >= 0.75:
+            # 宽度变了 → 开新的一段（从同一点起画，不留缝）
+            state["width"] = w
+            state["runs"].append([self._next_live_seq(), w,
+                                  [[lx, ly], [cx, cy]]])
+        else:
+            state["runs"][-1][2].append([cx, cy])
+        self._redraw_active()
+        self._bump()
+
+    @Slot(int)
+    def endEraserCluster(self, cid):
+        """结束大橡皮：把各段合成为**一次**擦除修改（一条撤销）。"""
+        state = self._eraser_clusters.pop(int(cid), None)
+        if state is None:
+            return
+        erasers = [{"op": "eraser", "color": "", "width": w, "points": pts}
+                   for _seq, w, pts in state["runs"] if pts]
+        op = self._apply_erasers(erasers)
+        if op:
+            self._push_undo(op)
+        self._live_commit_finish()
+
+    @Slot(int)
+    def cancelEraserCluster(self, cid):
+        if self._eraser_clusters.pop(int(cid), None) is not None:
+            self._live_commit_finish()
+
     @Slot()
     def endStroke(self):
         """结束一笔：笔=加入向量并增量落盘；橡皮=真正修改笔迹路径（切分/移除被擦部分）。"""
@@ -5033,7 +5392,7 @@ class WhiteboardBackend(QObject):
                     self._push_undo(op)
         self._active = None
         self._last_pt = None
-        self._base = None
+        self._live_commit_finish()
 
     @Slot()
     def clearAll(self):
@@ -5046,6 +5405,8 @@ class WhiteboardBackend(QObject):
         self._strokes = []
         self._sel_grid = None   # 笔迹变化 → 圈选索引失效
         self._plain = None      # 画布无选中版失效（清屏后需重建）
+        self._eraser_clusters.clear()
+        self._touch_strokes.clear()
         self._active = None
         self._last_pt = None
         self._base = None
@@ -5071,6 +5432,8 @@ class WhiteboardBackend(QObject):
     @Slot()
     def cancelStroke(self):
         """取消进行中的一笔（如切出画布），不落盘。"""
+        self._eraser_clusters.clear()
+        self._touch_strokes.clear()
         self._active = None
         self._last_pt = None
         self._base = None
@@ -7240,7 +7603,15 @@ class WhiteboardBackend(QObject):
         return pts
 
     def _apply_eraser(self, eraser):
-        """把橡皮路径作用于全部 pen 笔划：移除被擦部分并把被切断的笔划切分为多段。
+        """单个橡皮路径（旧接口，保持原语义）。"""
+        return self._apply_erasers([eraser] if eraser else [])
+
+    def _apply_erasers(self, erasers):
+        """把**一个或多个**橡皮路径一次性作用于全部 pen 笔划：移除被擦部分并把被切断的
+        笔划切分为多段。
+
+        多指合并成"一个大橡皮"时，用同一批采样（宽度可能逐段变化）一次提交 → 只重建
+        一次、只压一条撤销。单指/鼠标擦除走 `_apply_eraser`（= 只有一个元素的特例）。
 
         性能版：不再用纯 Python 的 O(P×E) 距离双重循环，而是——
         ① 每笔先做包围盒相交预过滤（不相交的连密集采样都不做，擦一处只碰附近几笔）；
@@ -7252,46 +7623,61 @@ class WhiteboardBackend(QObject):
         返回撤销操作 dict（{"type":"erase","removed":[...],"added_ids":[...]}），
         未擦到任何笔划时返回 None。
         """
-        radius = max(float(eraser.get("width", 32.0)) / 2.0, 1.0)
-        pts = eraser.get("points") or []
-        if not pts:
+        cores = []      # [(width, radius, points)]
+        for e in (erasers or []):
+            pts = e.get("points") or []
+            if not pts:
+                continue
+            w = float(e.get("width", 32.0))
+            cores.append((w, max(w / 2.0, 1.0), pts))
+        if not cores:
             return None
-        xs = [p[0] for p in pts]
-        ys = [p[1] for p in pts]
+        # 细分的步长与包围盒用**最大**橡皮半径（更细更稳，只是多几个采样点）
+        radius = max(c[1] for c in cores)
+        xs = [p[0] for _w, _r, pts in cores for p in pts]
+        ys = [p[1] for _w, _r, pts in cores for p in pts]
         # 橡皮包围盒（外扩 radius，用于每笔快速剔除）
         er_bbox = [min(xs) - radius, min(ys) - radius,
                    max(xs) - min(xs) + 2 * radius, max(ys) - min(ys) + 2 * radius]
-        is_dot = len(pts) == 1 or (max(xs) - min(xs) < 0.01 and max(ys) - min(ys) < 0.01)
-        if is_dot:
-            # 单点/点擦：圆心距 <= radius + margin（O(1)/点）
-            dx0, dy0 = pts[0][0], pts[0][1]
-
-            def hits_core(p, margin):
-                dx = p[0] - dx0
-                dy = p[1] - dy0
-                rr = radius + margin
-                return dx * dx + dy * dy <= rr * rr
-        else:
-            # 多段：把橡皮折线描成实心 ribbon（宽度=橡皮直径、圆头圆角），contains() 判定
-            # （C++ 侧，与拖动时的增量 Clear 预览一致：首点圆 + 相邻点圆头线段）
+        _dots = []          # [(x, y, radius)] 单点/点擦
+        _ribbons = []       # [(width, QPainterPath)] 多段擦除的中心线
+        for _w, _r, pts in cores:
+            pxs = [p[0] for p in pts]
+            pys = [p[1] for p in pts]
+            if len(pts) == 1 or (max(pxs) - min(pxs) < 0.01
+                                 and max(pys) - min(pys) < 0.01):
+                _dots.append((pts[0][0], pts[0][1], _r))
+                continue
             center = QPainterPath()
             center.moveTo(pts[0][0], pts[0][1])
             for p in pts[1:]:
                 center.lineTo(p[0], p[1])
-            _ribbons = {}
+            _ribbons.append((_w, center))
+        _ribbon_cache = {}
 
-            def hits_core(p, margin):
-                # margin = 该笔划的墨迹半宽：橡皮要擦掉它**碰到的所有墨**，
-                # 所以中心线点距橡皮 <= radius + margin（按笔宽建 ribbon 并缓存）
-                rb = _ribbons.get(margin)
+        def hits_core(p, margin):
+            # margin = 该笔划的墨迹半宽：橡皮要擦掉它**碰到的所有墨**，
+            # 所以中心线点距橡皮 <= radius + margin（按笔宽建 ribbon 并缓存）
+            px, py = p[0], p[1]
+            for dx0, dy0, r in _dots:
+                dx = px - dx0
+                dy = py - dy0
+                rr = r + margin
+                if dx * dx + dy * dy <= rr * rr:
+                    return True
+            for ri, (w, center) in enumerate(_ribbons):
+                key = (ri, w, margin)
+                rb = _ribbon_cache.get(key)
                 if rb is None:
                     stk = QPainterPathStroker()
-                    stk.setWidth(float(eraser.get("width", 32.0)) + 2.0 * margin)
+                    stk.setWidth(w + 2.0 * margin)
                     stk.setCapStyle(Qt.PenCapStyle.RoundCap)
                     stk.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
                     rb = stk.createStroke(center)
-                    _ribbons[margin] = rb
-                return rb.contains(QPointF(p[0], p[1]))
+                    _ribbon_cache[key] = rb
+                if rb.contains(QPointF(px, py)):
+                    return True
+            return False
 
         removed = []       # [{index, id, old}]  按原顺序（index=原笔划在重建列表中的位置）
         fragments = []     # [(index_in_new_list, frag_dict)]
@@ -7705,24 +8091,49 @@ class WhiteboardBackend(QObject):
         return bool(r) and r[0] <= x <= r[0] + r[2] and r[1] <= y <= r[1] + r[3]
 
     # ---------- 选择：QML 槽 ----------
+    def _set_lasso(self, points):
+        """圈选多边形：视口原始点 → 画布坐标，并生成**平滑后**的路径。
+
+        平滑只做一次几何构造（抽稀 + 向心 CR），平滑后的路径同时用于：
+        ① 命中判定（`_select_inside_polygon`）② QML 绘制虚线/填充（`selectionLassoPath`）
+        → 所见即所得。包围盒过小的圈选不平滑（见 `_smooth_closed_path`）。
+        """
+        raw = self._v2c_poly(points)
+        smooth, applied = _smooth_closed_path(raw)
+        self._sel_poly_raw = raw
+        self._sel_poly = smooth if applied else raw
+        self._sel_path = smooth if applied else raw
+
+    @Property('QVariantList', notify=lassoPathChanged)
+    def selectionLassoPath(self):
+        """圈选途中平滑后的闭合路径（**视口坐标**），供 QML Canvas 画虚线 + 填充。"""
+        if self._sel_poly is None:
+            return []
+        return self._c2v_pairs(self._sel_path or self._sel_poly)
+
     @Slot('QVariantList')
     def beginSelection(self, points):
         """开始圈选：清除旧的已确认矩形/工具栏状态，记录多边形并实时计算被包裹笔划。"""
         self._sel_active = False
         self._sel_rect = None
-        self._sel_poly = self._v2c_poly(points)   # 视口 → 画布
+        self._set_lasso(points)
+        self.lassoPathChanged.emit()
         self._select_inside_polygon()
 
     @Slot('QVariantList')
     def updateSelection(self, points):
         """圈选过程中多边形变化：重算被包裹笔划。"""
-        self._sel_poly = self._v2c_poly(points)   # 视口 → 画布
+        self._set_lasso(points)
+        self.lassoPathChanged.emit()
         self._select_inside_polygon()
 
     @Slot()
     def endSelection(self):
         """松开鼠标：结束圈选，固定选中集合并计算边界矩形（QML 据此画矩形+把手+工具栏）。"""
         self._sel_poly = None
+        self._sel_poly_raw = None
+        self._sel_path = None
+        self.lassoPathChanged.emit()
         self._compute_selection_rect()
         self._update_selection_style()
         self._render_selection_overlay()
@@ -7733,6 +8144,9 @@ class WhiteboardBackend(QObject):
     def cancelSelection(self):
         """取消圈选（鼠标取消事件）：不确认选择，清空。"""
         self._sel_poly = None
+        self._sel_poly_raw = None
+        self._sel_path = None
+        self.lassoPathChanged.emit()
         self._selection = []
         self._sel_rect = None
         self._sel_active = False
@@ -7769,6 +8183,9 @@ class WhiteboardBackend(QObject):
     def clearSelection(self):
         """清除选择：去掉蓝色描边/矩形/浮动工具栏。"""
         self._sel_poly = None
+        self._sel_poly_raw = None
+        self._sel_path = None
+        self.lassoPathChanged.emit()
         self._selection = []
         self._sel_rect = None
         self._sel_active = False

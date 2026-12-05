@@ -1,4 +1,4 @@
-# AGENTS.md
+﻿# AGENTS.md
 
 > 本仓库（`cw2-lessons-displayer`：Class Widgets 2 插件「LessonBoard 课程灵动条 & 手写板」）里
 > AI Agent 的**唯一入口文档**。任务开始先读；仓库事实有变化时**必须**同步更新本文件。
@@ -12,12 +12,13 @@
 - 组成：**后端一个文件** `main.py`（PySide6 + QML 桥接、手写笔迹存储与烘焙）+ **前端** `qml/`。
 - 能力：课程表灵动条（`LessonsDisplay.qml`）、全屏手写板（特殊模式：白板/黑板、笔/橡皮/选择/直线/形状/坐标系、多页、文件管理）。
 - 版本：`cwplugin.json.version` 与 `pyproject.toml [project].version` **两处必须一致**。
-- 当前基线：tag `v1.1.0-alpha`（提交 `93a6620`）→ `f7ffc6d`（2026-10-28）→ **`dfd176a`**（2026-10-31
-  「fix: 调整屏幕分辨率时画板适应屏幕」，已推送）。`dfd176a` 之后又有一批**尚未提交**的工作区改动
-  （撤销步数上限 + 存档可撤销、设置页文本框回车/点空白失焦保存）——`git status` 目前应为仅三个文件已改：
-  `main.py`、`qml/settings/SpecialModeSettingsPage.qml`、`qml/SettingsDialog.qml`（加上账本/文档自身）；
+- 当前基线：tag `v1.1.0-alpha`（提交 `93a6620`）→ `f7ffc6d`（2026-10-28）→ `dfd176a`（2026-10-31
+  「fix: 调整屏幕分辨率时画板适应屏幕」，已推送）→ **`31ddd4e`**（2026-10-31「feat: 设置页新增撤销栈步数上限」，
+  含坐标系/精度/UI 尺寸解耦/撤销上限；**尚未 push**）。`31ddd4e` 之后有一批**尚未提交**的工作区改动：
+  设置页回车/点空白失焦保存（`qml/SettingsDialog.qml`）、笔迹曲线圆润度与折返针尖修复、
+  圈选虚线平滑、笔/橡皮多指触控（`main.py` + `qml/SpecialModeWindow.qml` +
+   `qml/specialmode/SelectionOverlay.qml`），以及账本/文档自身——`git status` 应见这些项；
   改动由仓库作者自行提交，Agent 不执行 commit/push/tag。
-  `docs/CHANGELOG-unreleased.md` 是「`v1.1.0-alpha` → 现在」全部未发布改动的可读摘要。
   `docs/CHANGELOG-unreleased.md` 是「`v1.1.0-alpha` → 现在」全部未发布改动的可读摘要。
 
 ## 2. 目录职责
@@ -85,20 +86,68 @@
 5. **弹层生命周期**：重资源（缩略图等）用 `Loader` + `source: open ? "..." : ""`，关闭即销毁；
    关闭时同时清后端缓存（如 `clearDataManagerCache()`）。
 6. **不要在高频回调里 new 对象**：画布重绘走 `_redraw_active()`，预览几何现算不落盘。
+7. **多指触控只用于笔/橡皮**：`SpecialModeWindow` 里 `touchDrawArea`（`MultiPointTouchArea`，
+   `mouseEnabled: false`）只在 `activeTool ∈ {1,2}` 且窗口可见时启用，每指用 `pointId` 独立通道
+   （`beginStrokeT/moveStrokeT/endStrokeT/cancelStrokeT`）。**其它工具（圈选、图形）保持单指**——
+   它们依赖 `MouseArea` 的合成鼠标事件；触控区在这些工具下禁用，触摸才会回落成鼠标事件。
+   新增/修改触控逻辑后要跑 `_verify_shapes_qml.py` 的 `[4b]` 与 `_verify_shapes.py` 的 `[36]`。
+8. **橡皮指示圆可以有多个**：`root.eraserCircles`（`Repeater` 渲染）由 `touchDrawArea.unitCircles`
+   + 鼠标位置派生。尺寸 = `max(eraserBaseSize(32), 触控点直径 * 1.25)`（上限 160；直径取 `ellipseDiameters` / `diameter` / `area`），
+   **不得小于默认 32**；多个触控点中心距 < `eraserMergeDist(72)` 时合并成**一个**大橡皮
+   （外接圆，恰好圈住这些触控点），并由后端 `beginEraserCluster/moveEraserCluster/endEraserCluster`
+   走"一个大橡皮"擦除（一次提交、一条撤销）；分开后自动恢复多个。改这里要跑
+   `_verify_shapes_qml.py` 的 `[4d]` 与 `_verify_shapes.py` 的 `[37]`。
+9. **圈选虚线路径来自后端**：`SelectionOverlay` 的 `lassoCanvas.points` 绑定
+   `whiteboardBackend.selectionLassoPath`（已平滑、视口坐标），**不要再在 QML 里用原始鼠标点**——
+   判定与显示必须同一条曲线。
 7. **可编辑控件必须“回车/点空白就失焦并保存”**（Qt Controls 默认做不到）：
    - 控件 `onAccepted` / `onActivated` 末尾 `root.forceActiveFocus()`（回车不会自动放开焦点）；
-   - 页面背后铺 `MouseArea{ objectName:"blankFocusCatcher"; anchors.fill: ... }`，
-     点击时 `pageLoader.item.forceActiveFocus()`（普通 Item/Flickable 不接受焦点，点空白抢不走焦点）；
+   - **点空白处**：在 `contentItem` 最上层放一个 `MouseArea{ objectName:"blankFocusCatcher"; anchors.fill: parent }`，
+     `onPressed` 里先 `mouse.accepted = false` **（不消费事件、透传给下面的控件）** 再把焦点交回页面根：
+     `if (pageLoader.item) pageLoader.item.forceActiveFocus()`。
+     必须铺满整个内容区——只在某个子容器背后铺时，点标题栏/阴影/滚动留白都收不到；
    - `SpinBox.value` 只在 `editingFinished` 更新 → 要“输入即保存”必须
-     `Connections{ target: contentItem; function onTextEdited(){...} }` 手动回写；`ComboBox` 见 §4 第 18 条记忆。
-   - 断言在 `_dev/_verify_shapes_qml.py` [S2]。
+     `Connections{ target: contentItem; function onTextEdited(){...} }` 手动回写；`ComboBox` 见记忆第 18 条。
+   - 断言必须用**真实鼠标点击/真实按键**（`QTest.mouseClick` + `QKeyEvent`），直接调
+     `forceActiveFocus()` 只能验证“机制”不能验证“点得到”。在 `_dev/_verify_shapes_qml.py` [S2]。
 
 ## 5. 后端约定（`main.py`）
 
 - QML 要调用的方法**必须是 `@Slot(...)`**（`@Property` 用 `notify=` 绑定信号），否则 QML 里调用会静默失败。
 - 笔迹模型：每条 stroke = `{op, color, width, points, style, pat, grp, seq}`；
   `style` 为空 = 手绘，`"arrow"` = 线型，`fig:<kind>` = 图形，`grp` 把多笔图形成组（整组选中/一次撤销）。
-- 多页与会话：`_pages = [{file, strokes, undo}]`、`_page_index`、注册表 `pages.json`；
+- **笔迹曲线（中心线）**：向心 Catmull-Rom（`_CR_ALPHA=0.5`）→ 三次贝塞尔，逐段精确穿过采样点；
+  控制臂先乘 `_CR_ROUNDNESS`（1.3，等距臂长 ≈0.43 弦长 ≈ 115° 弧的理想贝塞尔）再按
+  `_CR_ARM_LIMIT`（0.70）钳制，最后做**反向臂修正**（臂与弦点积 < 0 → 改成沿弦 1/3；
+  "长段夹极短段"的折返采样会让切向量与弦反向、贝塞尔折回成针尖/小环，实测曲率半径 0.01px）。
+  凸曲线永远不触发该修正。放大臂长只为弯道更圆润（**不增加采样点/延迟**），钳制是防打结兜底。
+  `_cr_segments` 按 `_CURVE_TOL=0.25px` 自适应细分；`_stroke_path`（回退/橡皮/选择）与
+  `_stroke_dense_points_p`（喂 perfect-freehand）共用同一构造，改常数会影响所有笔迹渲染。
+- **速度→粗细（笔触仿真）**：`p = 1 - t^curve`，`t = clamp((v - v_slow)/(v_fast - v_slow))`；
+  三档 `curve` 统一 **0.50**（≈1-sqrt(t)），`v_slow/v_fast`：soft `30/2000`、standard `20/1100`、
+  sensitive `10/700`；线宽 = `width*(0.25 + 0.5p)`。
+  ⚠️ 旧值（standard `60/1800/0.85`）在 300~400px/s 压力仍有 0.77~0.83（线宽 ≈最粗的 85%~88%）→
+  用户反馈"笔触永远最粗、只有飞快画才变细"。标定后标准档线宽：20px/s 0.75（最粗）、
+  200 → 0.56、400 → 0.48、800 → 0.36、1100+ → 0.29（最细）。改这里后跑 `_verify_shapes.py` [38]。
+- **进行中的笔划 = 单指 `_active` + 多指 `_touch_strokes`**：`_live_strokes()` 按开始序号返回
+  全部在画的笔划，`_redraw_active()` 以 `_base`（仅含已完成笔划的快照）为底把它们全部重画。
+  `_live_begin()` 只在没有在画笔划时拍快照；`_live_commit_finish()` 在一笔提交后重建底图并
+  补画其余在画笔划（最后一笔结束则清空 `_base`）。
+  多指走 `beginStrokeT/moveStrokeT/endStrokeT/cancelStrokeT(pid,...)`，每指独立的速度/压力状态
+  （`_pressure_step()` 与单指共用）；**撤销按各指 `endStrokeT` 的时刻入栈**（= 结束顺序，后进先出）。
+  改这条链路后跑 `_verify_shapes.py` [36]。
+- **圈选路径平滑**：`_smooth_closed_path()`（抽稀 ≥10px → 向心 CR 环绕闭合重采样 ≤4px）用于
+  `beginSelection/updateSelection`；平滑后的多边形既做命中判定（`_select_inside_polygon`）
+  又通过 `selectionLassoPath` 给 QML 画虚线 → 所见即所得。包围盒任一轴 <40px 时不平滑（极小圈选
+  判定边界保持原样）。改这条链路后跑 `_verify_shapes.py` [35]。
+- **擦除（可多路合并）**：`_apply_eraser(stroke)` 是 `_apply_erasers([...])` 的单元素特例；
+  后者一次处理**多个**橡皮路径（可以是不同宽度），只重建一次、只压一条撤销。
+  QML 把靠得近（中心距 <72px）的橡皮手指交 `beginEraserCluster(cid, width, x, y)` /
+  `moveEraserCluster` / `endEraserCluster`，后端把宽度变化按"同宽连续段"拆成多条预览笔划
+  （`_live_strokes()` 一并返回，按 Clear 合成画出），提交时合成一次擦除。
+  ⚠️ `_apply_erasers` 里 ribbon 缓存键必须含**橡皮序号**（同宽度的两个橡皮中心线不同，
+  只按宽度缓存会复用错路径）。改这条链路后跑 `_verify_shapes.py` [37]。
+- **多页与会话**：`_pages = [{file, strokes, undo}]`、`_page_index`、注册表 `pages.json`；
   每页一个 `canvas_*.db`；**历史页面 = `data` 目录里未打开的 `canvas_*.db`**。
 - **落盘精度**：`points` 的 x,y 存库时统一取 **2 位小数**（`_q_pts()` / `_q2()`，在 `add_stroke` /
   `insert_stroke` / `update_stroke` 三处，`pat` 同规则），pressure 不动；**只在落盘层取整，内存几何保持原精度**
