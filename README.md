@@ -93,7 +93,7 @@
 - 插件提供设置页，这里有更多你想要的功能！
 
   <div style="text-align: center;">
-  <img src="previews/ex_settings.png" alt="ex_settings" style="max-width:100%; height:auto;">
+  <img src="previews/ex_settings.png" alt="ex_settings" style="max-width:100%; max-height:960px; height:auto;">
   </div>
 
 > [!TIP]
