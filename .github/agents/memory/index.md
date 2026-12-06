@@ -104,6 +104,18 @@
     反馈"永远最粗"）。现三档 `curve=0.5`、standard `v_slow=20 / v_fast=1100`。
     调参后必须核对**常见书写速度（200~800px/s）**的线宽，别只看极慢/极快两端；
     断言在 `_verify_shapes.py` [38]（含"同点列只改时间戳"的端到端墨量对比）。
+26. **强调色（主题色）不跟随主程序 = 自建引擎缺 `ThemeManager` 上下文属性**：RinUI 的
+    `Utils`/`Theme` 是**每个 QML 引擎各一份**的单例；`RinUIWindow.load()` 会给自己的引擎
+    `setContextProperty("ThemeManager", ...)`，RinUI 的 `Theme` 单例据此在创建时把
+    `Utils.primaryColor` 设成 `RinConfig["theme_color"]`。插件自建的 `QQmlApplicationEngine`
+    没这一步 → 强调色退回 RinUI 内置 `#00CBD0`（设置页的 Switch/RadioButton/ComboBox/
+    输入框聚焦边框全用 `Utils.primaryColor`）。修法两件事缺一不可：
+    `_inject_rin_theme_manager(engine)`（`engine.load` 之前）+ 用到强调色的窗口里
+    `Binding{ target: Utils; property:"primaryColor"; value: lessonsBackend.themeAccent;
+    when: lessonsBackend.themeAccent !== "" }`（RinUI 不会自己传播改色）。
+    `themeAccent` 由 1s 轮询同步（主程序设置页改色只写 `RinConfig`、**不发信号**），
+    配置未 init 时回退 `RinUI` 的 `DEFAULT_CONFIG["theme_color"]`（否则 Theme 单例写出
+    `"transparent"`，控件会看不见）。断言 `_verify_shapes.py` [39] / `_verify_shapes_qml.py` [S3]。
 ## 验证手法（照抄即可）
 - 六套回归 + `_dev\_render_menu.py`（「差异采样点: 0」+ 墨量比 ≈1.000）见 `AGENTS.md §3`。
 - 像素/几何问题的"对照实验"：先正常跑一遍，再手工复现旧状态，证明断言能抓到原来的 bug（而不是碰巧通过）。

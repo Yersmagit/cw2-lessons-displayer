@@ -8,11 +8,13 @@
 > 字段说明与仓库约定见 `AGENTS.md`；前端 token 见 `.github/agents/memory/design-system.md`。
 
 ## 基本信息
-- 任务类型: `tuning`（笔触速度 → 粗细映射标定）
-- 风险等级: **low**（只改 `main.py` 三个模块级常数 `_PEN_SPEED_MAP_CFG`，QML/存储/接口不变）
-- 目标: 用户反馈"实际绘制时笔触总是最粗，只有飞快地画才变细" → 标定速度→压力曲线，
-  让常见的 200~800 px/s 书写区间就有肉眼可见的粗细变化。
-- 上一轮（多指橡皮的指示/面积/合并）见「变更记录」2026-12-05 第一条。
+- 任务类型: `bugfix`（主程序更新后插件设置页部分控件主题色不跟随主程序）
+- 风险等级: **medium**（`main.py` 新增一个 `@Property` / 一个 `Signal` + 两个引擎的上下文注入；
+  `qml/SettingsDialog.qml` 加一个 `Binding`；不动笔迹/存储/图形）
+- 目标: 设置对话框里的 Switch / RadioButton / ComboBox / 输入框聚焦边框等**强调色**控件不再
+  停在 RinUI 内置的 `#00CBD0`，而是跟随主程序（`RinConfig["theme_color"]`），并能在主程序改色后
+  无需重启就跟随。
+- 上一轮（速度→粗细标定）见「变更记录」2026-12-05 第一条。
 
 
 **风险等级判定（本仓库口径）**
@@ -22,19 +24,22 @@
   文件管理页这类会读写用户数据的模块。
 
 ## 接口契约
-- **不改任何 `@Slot` / `@Property` / QML / 存储**。
-- 只改 `main.py` 的 `_PEN_SPEED_MAP_CFG`（三档灵敏度的 `v_slow` / `v_fast` / `curve`）：
-  - soft: `30 / 2000 / 0.50`、standard: `20 / 1100 / 0.50`、sensitive: `10 / 700 / 0.50`
-    （旧值 standard 为 `60 / 1800 / 0.85`）。
-- **不变式**：`p = 1 - t^curve`、`t = clamp((v - v_slow)/(v_fast - v_slow))` 公式不变；
-  最细下限 `_PEN_SPEED_MAP_MIN_P = 0.08`、EMA 0.5、起始 5 段平均窗口不变；
-  三档"同速度下 soft ≥ standard ≥ sensitive"仍成立。
+- 新增 `LessonsBackend.themeAccent`（`@Property(str, notify=themeAccentChanged)`）与
+  `themeAccentChanged` 信号；`set_theme_accent(color)` 仅 Python 侧调用（改值才发信号）。
+- 新增模块级 `_rin_theme_color()`（读 `RinConfig["theme_color"]`，未 init 时回退
+  `DEFAULT_CONFIG["theme_color"]`）与 `_inject_rin_theme_manager(engine)`
+  （`setContextProperty("ThemeManager", RinThemeManager())`）。
+- QML：`qml/SettingsDialog.qml` 新增
+  `Binding{ target: Utils; property:"primaryColor"; value: lessonsBackend.themeAccent;
+  when: lessonsBackend.themeAccent !== "" }`。
+- **不变**：深浅色（`isDarkTheme` / `Theme.currentTheme`）逻辑、笔迹/存储/图形接口全部不动。
 
 ## 文件所有权
 | 文件/目录 | 主责Agent | 状态 |
 |---|---|---|
-| `main.py`（`_PEN_SPEED_MAP_CFG` 标定 + 注释） | Orchestrator | 完成 |
-| `_dev/_verify_shapes.py`（[38] 7 条） | Orchestrator | 完成 |
+| `main.py`（`_rin_theme_color` / `_inject_rin_theme_manager` / `themeAccent` / 轮询 + 两处引擎注入） | Orchestrator | 完成 |
+| `qml/SettingsDialog.qml`（强调色 Binding） | Orchestrator | 完成 |
+| `_dev/_verify_shapes.py`（[39] 4 条）、`_dev/_verify_shapes_qml.py`（[S3] 3 条 + `LessonsStub.themeAccent`） | Orchestrator | 完成 |
 | `AGENTS.md` / `.github/agents/memory/index.md` / `docs/CHANGELOG-unreleased.md` / `TASK_STATE.md` | Orchestrator | 完成 |
 
 
@@ -79,30 +84,31 @@
 
 ## 测试结果
 - 命令: `python -m py_compile main.py` + 六套 `_dev/_verify_*.py` + `_dev/_render_menu.py`
-- 结果: compile=0；六套全部「FAILED: 无 —— 全部通过」；render 差异采样点全 0。
-- 本轮新增断言（`_dev/_verify_shapes.py` **[38] 7 条**，全部 PASS）:
-  - 慢写（20px/s）压力 1.00（线宽 0.75 = 最粗）；
-  - 常速 300px/s 线宽 0.75 → **0.52**（≤ 最粗的 75%）；
-  - 快写 800px/s 线宽 0.75 → **0.36**（≤ 最粗的 52%）；
-  - 0~2200px/s 压力严格单调不回升；三档同速度 400px/s：soft 0.601 ≥ standard 0.454 ≥ sensitive 0.308；
-  - 三档最快速度都收敛到 `MIN_P = 0.08`；
-  - **同一组点、只改时间戳**（150px/s vs 3000px/s）端到端渲染墨量 609 → 403（快写细 34%）。
-- 曲线实测（标准档，稳态压力 / 相对线宽）：100px/s 0.75/0.62、200 0.62/0.56、400 0.45/0.48、
-  600 0.33/0.41、800 0.22/0.36、1100+ 0.08/0.29（旧值 400px/s 时还是 0.77/0.64 → 视觉上与最粗几乎无差别）。
-- 时间: 2026-12-05
-- 历史轮次断言仍全部通过（累计：`_verify_shapes.py` [32]~[38]、`_verify_shapes_qml.py` [4b]~[4d]/[S1]/[S2] 等）。
+- 结果: compile=0；六套全部「FAILED: 无 —— 全部通过」；render 差异采样点全 0
+  （仅已知基线例外 `circle 1.049` / `hyp 1.011`）。
+- 本轮新增断言（全部 PASS）:
+  - `_verify_shapes.py` **[39] 4 条**：`themeAccent` 初值 = `RinConfig["theme_color"]`（未 init 回退
+    `#605ed2`）、改色发 `themeAccentChanged`、同色不重复发信号、自建引擎已注入 `ThemeManager`。
+  - `_verify_shapes_qml.py` **[S3] 3 条**：对话框加载后 `Utils.primaryColor = #4099b2`（≠ RinUI 内置
+    `#00CBD0`）、后端改色 → 跟随为 `#c0392b`、强调色置空 → Binding `when` 失效恢复 `#00cbd0`。
+- 对照实验（离屏探针，未入库）: 同一 QML 片段无 `ThemeManager` 时 `Utils.primaryColor=#00CBD0`，
+  注入后为 `RinConfig["theme_color"]` → 证明根因。
+- 时间: 2026-12-06
+- 历史轮次断言仍全部通过（累计：`_verify_shapes.py` [32]~[39]、`_verify_shapes_qml.py` [4b]~[4d]/[S1]~[S3] 等）。
+- 注：`_verify_shapes_qml.py` 里「加载完成后透明度 0 → 1 渐显」偶发失败（`end=0.97`，缩略图加载慢），
+  重跑即 PASS —— 与本轮改动无关的时序抖动。
 
 
 ## 截图路径（前端）
-- 本轮**无 QML 改动**（只改速度→压力的三个常数），不需要截图；
-  粗细变化的端到端效果用 `_verify_shapes.py` [38] 的"同点列只改时间戳 → 墨量 609 vs 403"锁死。
-  人工目视可用真实库导出笔划后按 4x 渲染旧/新中心线对比（本轮验证图只写临时目录，未入库）。
+- 本轮只加了一个 `Binding`（无布局/几何改动），不需要截图；
+  强调色生效由 `_verify_shapes_qml.py` [S3] 直接读 RinUI `Utils` 单例属性锁死。
 
 ## Reviewer 结论
 - 状态: **待审**（本轮由 Orchestrator 自测完毕，尚未派发 Reviewer）
 - 轮次: 0
 - 阻断项: 待填
-- 放行条件: 待填。自测已确认：六套回归全 PASS、render 差异全 0、[32] 2 条新断言全 PASS。
+- 放行条件: 待填。自测已确认：六套回归全 PASS、render 差异全 0、[39]/[S3] 新断言全 PASS、
+  安装副本 main.py + qml/SettingsDialog.qml 的 MD5 与源一致。
 
 ## 未决问题
 - **稀疏快速笔迹的"折线感"（已排查，根因在输入侧）**：副本当前页每笔只有 3~19 个采样点
@@ -133,6 +139,26 @@
   下一版号（`1.1.1` 还是 `1.2.0`）待作者决定。
 
 ## 变更记录
+- 2026-12-06 · **修「主程序更新后插件设置页部分控件主题色不跟随」**。现象：设置对话框里的
+  Switch / RadioButton / ComboBox / 输入框聚焦边框仍是 RinUI 内置青色 `#00CBD0`，而主程序是
+  `RinConfig["theme_color"]`（当前 `#4099b2`）。
+  根因（离屏对照实验证明）：RinUI 的 `Utils` / `Theme` 是**每个 QML 引擎各一份**的单例；新版主程序
+  的 `RinUIWindow.load()` 会给自己的引擎 `setContextProperty("ThemeManager", RinThemeManager())`，
+  RinUI 的 `Theme` 单例据此在 `Component.onCompleted` 里把 `Utils.primaryColor` 设成配置里的强调色。
+  插件自建的 `QQmlApplicationEngine`（主窗口 + 特殊模式窗口）**没有这一步** →
+  `typeof ThemeManager === "undefined"` → `Utils.primaryColor` 停在 `utils.qml` 的默认值 `#00CBD0`。
+  修法：
+  ① 新增 `_inject_rin_theme_manager(engine)`，在两个自建引擎 `engine.load` 之前注入 `ThemeManager`；
+  ② `LessonsBackend` 新增 `themeAccent` 属性（`themeAccentChanged` 通知），
+  1s 轮询与 `api.theme.changed` 时从 `RinConfig["theme_color"]` 同步（主程序改色只写配置、**不发信号**；
+  配置未 init 时回退 `DEFAULT_CONFIG["theme_color"]`，否则 Theme 单例会把 `primaryColor` 写成
+  `"transparent"`）；
+  ③ `qml/SettingsDialog.qml` 加 `Binding{ target: Utils; property:"primaryColor";
+  value: lessonsBackend.themeAccent; when: lessonsBackend.themeAccent !== "" }`，让已创建的窗口
+  也能跟着改色（引擎单例不会跨引擎传播）。
+  断言：`_verify_shapes.py` **[39] 4 条**、`_verify_shapes_qml.py` **[S3] 3 条**（含"无 ThemeManager
+  → `#00CBD0`，注入后 → 配置色"的对照）。六套回归 + render 全通过。
+  `main.py`（667171 B）+ `qml/SettingsDialog.qml`（13059 B）已同步安装副本，MD5 两侧一致。**未提交 git**。
 - 2026-12-05 · **标定"书写速度 → 笔触粗细"曲线（原来几乎总是最粗）**。用户反馈：
   实际书写时笔触几乎永远是最粗，只有飞快地画才变细。
   根因（实测旧曲线：`p = 1 - t^0.85`，`v_slow=60 / v_fast=1800`）：

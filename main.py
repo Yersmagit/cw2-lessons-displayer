@@ -39,6 +39,41 @@ except Exception:
     RinThemeManager = None
     _HAS_RIN_THEME = False
 
+
+def _rin_theme_color():
+    """主程序强调色（RinUI 的 Utils.primaryColor 取值，存在 RinConfig["theme_color"]）。
+
+    RinUI 的 Utils 单例按引擎各存一份，创建时从 RinConfig 读强调色；主程序设置页改色只写
+    配置、不发任何信号，故插件侧由 1s 轮询同步（见 _check_system_theme）。
+    配置尚未 init（无 RinUIWindow 创建过）时回退 RinUI 自己的默认强调色，
+    否则注入的 Theme 单例会把 Utils.primaryColor 设成 "transparent"。
+    """
+    if not _HAS_RIN_THEME:
+        return ""
+    try:
+        from RinUI.core.config import DEFAULT_CONFIG, RinConfig
+        color = RinConfig["theme_color"] or DEFAULT_CONFIG.get("theme_color")
+        return color if isinstance(color, str) else ""
+    except Exception:
+        return ""
+
+
+def _inject_rin_theme_manager(engine):
+    """把主程序的 RinUI ThemeManager 注入插件自建 QML 引擎（须在 engine.load 之前）。
+
+    RinUIWindow.load() 会给自己的引擎注入 `ThemeManager` 上下文属性，RinUI 的 Theme 单例
+    据此在创建时把 Utils.primaryColor 设成 RinConfig 里的强调色；插件自建的
+    QQmlApplicationEngine 缺这一步 → 强调色退回 RinUI 内置的 #00CBD0，
+    设置页的开关/单选/下拉/输入框聚焦边框等控件就不跟随主程序主题色了。
+    """
+    if not _HAS_RIN_THEME:
+        return
+    try:
+        engine.rootContext().setContextProperty("ThemeManager", RinThemeManager())
+    except Exception as e:
+        plugin_logger.debug(f"注入 RinUI ThemeManager 失败: {e}")
+
+
 plugin_logger = logger.bind(plugin="lessons-displayer")
 
 # 说明：悬停渐隐的“非按钮区点击”曾尝试 Windows WM_NCHITTEST 穿透（nativeEventFilter 不触发 →
@@ -9897,6 +9932,7 @@ class WhiteboardImageProvider(QQuickImageProvider):
 class LessonsBackend(QObject):
     lessonsUpdated = Signal()
     themeChanged = Signal(bool)
+    themeAccentChanged = Signal()
     positionChanged = Signal()
     widthChanged = Signal()
     opacityChanged = Signal()
@@ -9930,6 +9966,7 @@ class LessonsBackend(QObject):
         self._next_lesson_id = ""
         self._current_state = 0
         self._is_dark = False
+        self._theme_accent = _rin_theme_color()
         self._ui_x = 0
         self._ui_y = 0
         self._ui_anchor = "centercenter"  # 小组件锚点（update_position 每轮刷新；QML 缩放原点选择用）
@@ -10487,6 +10524,12 @@ class LessonsBackend(QObject):
             self._is_dark = is_dark
             self.themeChanged.emit(is_dark)
 
+    def set_theme_accent(self, color):
+        color = color or ""
+        if color != self._theme_accent:
+            self._theme_accent = color
+            self.themeAccentChanged.emit()
+
     def set_ui_width(self, width):
         if width != self._ui_width and width > 0:
             self._ui_width = width
@@ -10893,6 +10936,10 @@ class LessonsBackend(QObject):
     @Property(bool, notify=themeChanged)
     def isDarkTheme(self):
         return self._is_dark
+
+    @Property(str, notify=themeAccentChanged)
+    def themeAccent(self):
+        return self._theme_accent
 
     @Property(str, notify=lessonsUpdated)
     def currentIcon(self):
@@ -11303,6 +11350,8 @@ class Plugin(CW2Plugin):
         self.engine = QQmlApplicationEngine()
         # 兼容新版主程序：确保 import RinUI 可解析（否则 QML 加载失败，无根对象）
         self._ensure_engine_import_paths(self.engine)
+        # 注入 ThemeManager：否则 RinUI 的 Utils.primaryColor 停在默认色（设置页控件不跟随主程序）
+        _inject_rin_theme_manager(self.engine)
         self.engine.rootContext().setContextProperty("lessonsBackend", self.backend)
         self.engine.rootContext().setContextProperty("settingsBackend", self.settings_backend)
 
@@ -12000,6 +12049,9 @@ class Plugin(CW2Plugin):
                 self.backend.set_dark_theme(is_dark)
 
     def _check_system_theme(self):
+        # 强调色（主程序设置页改色只写 RinConfig、不发信号）随轮询同步给 QML
+        if self.backend:
+            self.backend.set_theme_accent(_rin_theme_color())
         if _HAS_RIN_THEME:
             # 已跟随主程序主题（RinUI Auto 模式自行监听系统主题），无需再轮询
             return
@@ -12571,6 +12623,8 @@ class Plugin(CW2Plugin):
                 pass
             # 兜底：兼容新版主程序（主引擎可能未注入 RinUI 路径）
             self._ensure_engine_import_paths(engine)
+            # 与主引擎一致地注入 ThemeManager（保住 Utils.primaryColor = 主程序强调色）
+            _inject_rin_theme_manager(engine)
             qml_path = os.path.join(self.PATH, "qml", "SpecialModeWindow.qml")
             engine.load(QUrl.fromLocalFile(qml_path))
             if not engine.rootObjects():
@@ -12934,8 +12988,10 @@ class Plugin(CW2Plugin):
 
     def on_theme_changed(self, theme_id):
         plugin_logger.debug(f"on_theme_changed 被调用，传入 theme_id: {theme_id}")
-        # 主程序主题（包）切换时同步当前深浅色（Auto 模式跟随系统）
+        # 主程序主题（包）切换时同步当前深浅色（Auto 模式跟随系统）与强调色（主题包自带 meta.color）
         if _HAS_RIN_THEME:
+            if self.backend:
+                self.backend.set_theme_accent(_rin_theme_color())
             try:
                 is_dark = (RinThemeManager().get_theme() == "Dark")
                 if is_dark != self.is_dark_theme:

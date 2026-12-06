@@ -17,7 +17,9 @@
   含坐标系/精度/UI 尺寸解耦/撤销上限；**尚未 push**）。`31ddd4e` 之后有一批**尚未提交**的工作区改动：
   设置页回车/点空白失焦保存（`qml/SettingsDialog.qml`）、笔迹曲线圆润度与折返针尖修复、
   圈选虚线平滑、笔/橡皮多指触控（`main.py` + `qml/SpecialModeWindow.qml` +
-   `qml/specialmode/SelectionOverlay.qml`），以及账本/文档自身——`git status` 应见这些项；
+   `qml/specialmode/SelectionOverlay.qml`）、速度→粗细映射标定、设置页强调色跟随主程序
+   （`main.py` 的 `_inject_rin_theme_manager` / `themeAccent` + `qml/SettingsDialog.qml` 的 Binding），
+   以及账本/文档自身——`git status` 应见这些项；
   改动由仓库作者自行提交，Agent 不执行 commit/push/tag。
   `docs/CHANGELOG-unreleased.md` 是「`v1.1.0-alpha` → 现在」全部未发布改动的可读摘要。
 
@@ -110,6 +112,16 @@
      `Connections{ target: contentItem; function onTextEdited(){...} }` 手动回写；`ComboBox` 见记忆第 18 条。
    - 断言必须用**真实鼠标点击/真实按键**（`QTest.mouseClick` + `QKeyEvent`），直接调
      `forceActiveFocus()` 只能验证“机制”不能验证“点得到”。在 `_dev/_verify_shapes_qml.py` [S2]。
+10. **强调色（主题色）跟随主程序**：RinUI 的 `Utils` / `Theme` 是**每个 QML 引擎各一份**的单例，
+   插件自建 `QQmlApplicationEngine` 必须
+   ① 在建引擎时 `_inject_rin_theme_manager(engine)`（`engine.load` 之前；缺了这步 RinUI 的
+   `Theme` 单例拿不到主程序强调色，`Utils.primaryColor` 停在 RinUI 内置 `#00CBD0`）；
+   ② 在用强调色的窗口里 `Binding{ target: Utils; property:"primaryColor";
+   value: lessonsBackend.themeAccent; when: lessonsBackend.themeAccent !== "" }`
+   （主程序改色不会自动传播到别的引擎）。当前绑定在 `qml/SettingsDialog.qml`（Switch /
+   RadioButton / ComboBox / 输入框聚焦边框都吃 `Utils.primaryColor`）。
+   后端 `LessonsBackend.themeAccent` 由 1s 轮询 `RinConfig["theme_color"]` 推送（主程序设置页
+   改色只写配置、不发信号）。断言 `_verify_shapes.py` [39] / `_verify_shapes_qml.py` [S3]。
 
 ## 5. 后端约定（`main.py`）
 
