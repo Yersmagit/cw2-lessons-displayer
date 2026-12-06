@@ -24,7 +24,7 @@
 
 ### 特性 / Features
 - 显示当日课程信息
-- 提供全屏白板模式和熄屏模式
+- 提供全屏手写板模式
 
 
 ## 📦 功能 / Functions
@@ -56,32 +56,48 @@
 > 
 > 未来，我们将在此小组件上展示更多内容。例如：明日课程、长通知、天气预警、集控相关信息等。
 
-### 特殊模式 / Special Modes
-- <span style="display: inline-flex; align-items: center; white-space: nowrap; gap: 4px;"><span>小组件右侧，有 <strong>白板模式</strong> 按钮</span> <img src="previews/ex_light_bottom.png" alt="ex_light_bottom" style="width:30px; height:30px; border-radius: 50%;"> <span>和 <strong>熄屏模式</strong> 按钮</span> <img src="previews/ex_dark_bottom.png" alt="ex_dark_bottom" style="width:30px; height:30px; border-radius: 50%;"></span>
+### 手写板模式 / Handwriting Board Mode
+- <span style="display: inline-flex; align-items: center; white-space: nowrap; gap: 4px;"><span>小组件右侧，有 <strong>黑板模式</strong> 按钮：</span> <img src="previews/ex_bottom.png" alt="ex_bottom" style="width:96px; height:33.6px; border-radius: 16.8px;"> 
 
-  单击相应按钮以切换模式。
+  单击按钮可切换模式。
 
-- 在白板模式或熄屏模式，只有关键信息被展示，界面全屏纯净，类似屏保。
+- 在手写板模式，顶部只有关键课程信息被展示，界面干净。
   <div style="text-align: center;">
-  <img src="previews/ex_blackboard.png" alt="ex_blackboard" style="max-width:100%; height:auto;">
+  <img src="previews/ex_blackboard.png" alt="ex_blackboard" style="max-width:100%; max-height:960px; height:auto; border-radius: 16px;">
   </div>
+  <hr style="border: none; margin: 5px 0;">
 
-  此时，当前课程的位置会显示更多信息。
+  此时，顶部当前课程的位置会显示更多信息：
   <div style="text-align: center;">
   <img src="previews/ex_lessons_in_blackboard.png" alt="ex_lessons_in_blackboard" style="max-width:100%; height:auto;">
   </div>
+  <hr style="border: none; margin: 5px 0;">
 
-### 设置页 / Settings
-- 插件提供设置页，这里有更多你想要的功能！
+  底部还会展示手写板工具，你可以使用他们尽情绘制：
   <div style="text-align: center;">
-  <img src="previews/ex_settings.png" alt="ex_settings" style="max-width:100%; height:auto;">
+  <img src="previews/ex_handwriting_tools.png" alt="ex_handwriting_tools" style="max-width:100%; max-height:121.6px; height:auto; border-radius: 16px;">
   </div>
 
 > [!TIP]
 > 
-> 设置页打开方式：
-> 1. 在小组件形态时，直接右键/长按小组件，打开右键菜单，选择“设置”。
-> 2. 在熄屏/白板模式下，右键/长按屏幕上的任意位置，打开右键菜单，选择“设置”。
+> 小组件右侧的黑板模式按钮可以在设置中切换为白板模式按钮。
+
+> [!IMPORTANT]
+> 
+> 如果您的设备不支持触控，或者您不希望使用手写板功能，你可以在设置页将“设备类型”设为“投影设备或其他”。切换后，手写板功能将替换为纯色熄屏模式。
+
+### 设置页 / Settings
+- 插件提供设置页，这里有更多你想要的功能！
+  <div style="text-align: center;">
+  <img src="previews/ex_settings.png" alt="ex_settings" style="max-width:100%; max-height:960px; height:auto; border-radius: 16px;">
+  </div>
+
+> [!TIP]
+> 
+> 设置页打开方式（任一即可）：
+> 1. 在 Class Widgets 2 > “设置”中，展开左侧的“插件”选项卡，单击“LessonBoard”，在右侧页面打开设置页。
+> 2. 在小组件形态时，直接右键/长按小组件，打开右键菜单，选择“设置”。
+> 3. 在熄屏/白板模式下，右键/长按屏幕上的空白位置，打开右键菜单，选择“设置”。
 
 ## 📥 安装 / Installation
 ### 如何安装并启用 / How to Install and Enable
