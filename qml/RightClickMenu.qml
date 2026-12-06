@@ -44,6 +44,25 @@ Menu {
 
     readonly property bool inSpecialMode: lessonsBackend.mode !== "normal"
 
+    // 菜单打开期间占用窗口 mask/置顶；同一实例只占一份，避免 open/closed 未严格配对时引用计数泄漏
+    property bool overlayHeld: false
+    // 上次关闭时刻：Qt 弹出窗在外部按下时就被关掉，主窗口可能只收到 release 又调 openAt
+    property double lastClosedAt: 0
+
+    function acquireOverlay() {
+        if (overlayHeld) return
+        overlayHeld = true
+        lessonsBackend.hideWidgetMask()
+        lessonsBackend.holdTopmost()
+    }
+
+    function releaseOverlay() {
+        if (!overlayHeld) return
+        overlayHeld = false
+        lessonsBackend.showWidgetMask()
+        lessonsBackend.releaseTopmost()
+    }
+
     MenuItem {
         text: qsTr("设置")
         icon.name: "ic_fluent_settings_20_regular"
@@ -71,6 +90,9 @@ Menu {
     }
 
     function openAt(x, y) {
+        // 刚被外部点击关闭：同一次点击的 release 不要再打开（否则全屏右键会反复重开菜单）
+        if (Date.now() - lastClosedAt < 300) return
+
         var targetX = x
         var targetY = y
 
@@ -103,13 +125,17 @@ Menu {
         root.x = targetX
         root.y = targetY
         // 打开前移除 mask（动画全程可见），并置顶
-        lessonsBackend.hideWidgetMask()
-        lessonsBackend.holdTopmost()
+        acquireOverlay()
         root.open()
     }
 
-    onClosed: {
-        lessonsBackend.showWidgetMask()
-        lessonsBackend.releaseTopmost()
+    // 以 visible 而非 onClosed 配对释放：重开同一实例时 closed 可能丢失/乱序
+    onVisibleChanged: {
+        if (visible) {
+            acquireOverlay()
+        } else {
+            lastClosedAt = Date.now()
+            releaseOverlay()
+        }
     }
 }

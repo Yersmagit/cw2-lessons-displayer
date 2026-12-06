@@ -1,4 +1,4 @@
-﻿# 仓库长期记忆 · 索引
+# 仓库长期记忆 · 索引
 
 > 谁维护：**只有主 Agent（`orchestrator`）能写**；子 Agent 只能建议。
 > 读的时机：每次任务开始（本文件必读）；涉及前端时再读 `design-system.md`。
@@ -125,6 +125,12 @@
     `scaleFactor` / `widgetRadius` / `bgOpacity`），Qt Quick 布局会**死循环**——
     `_verify_shapes_qml.py` 会在窗口 `visible: true` + `pump()` 处卡死、CPU 100%，
     看起来像"新组件有 bug"。桩必须给真实数值。
+28. **右键菜单（RinUI `Menu`）在外部按下时可能已被系统关掉**，主窗口只收到 release 又调
+    `openAt` → 菜单关了又立刻重开（全屏右键反复弹出）。`qml/RightClickMenu.qml` 的修法：
+    - `lastClosedAt` 300ms 冷却：刚关闭的点击不再打开；
+    - mask/置顶用同一实例只占一份的 `overlayHeld` + `onVisibleChanged` 配对释放，
+      **不要**依赖 `open()`/`onClosed` 严格配对（重开时 `closed` 可能丢失 → `_mask_hide_refs`
+      泄漏 → mask 永不恢复、全屏右键都能触发插件菜单）。断言 `_verify_shapes_qml.py` [S5]。
 ## 验证手法（照抄即可）
 - 六套回归 + `_dev\_render_menu.py`（「差异采样点: 0」+ 墨量比 ≈1.000）见 `AGENTS.md §3`。
 - 像素/几何问题的"对照实验"：先正常跑一遍，再手工复现旧状态，证明断言能抓到原来的 bug（而不是碰巧通过）。

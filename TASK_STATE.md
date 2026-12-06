@@ -8,11 +8,10 @@
 > 字段说明与仓库约定见 `AGENTS.md`；前端 token 见 `.github/agents/memory/design-system.md`。
 
 ## 基本信息
-- 任务类型: `refactor`（精简注释，不改代码）
-- 风险等级: **low**（只改 `main.py` / `qml/**` 的注释与 docstring；代码 token、字符串、日志、缩进零变化）
-- 目标: 删冗余/复述/历史叙事注释，压缩长 docstring，保留接口契约、不变量与坑位提示。
-- 范围: `main.py` + `qml/**`（不含 `_dev/`、Agent 文档/账本）。
-- 上一轮（胶囊条内收与双描边）见「变更记录」2026-12-06 第二条。
+- 任务类型: `bugfix`（右键菜单重复右键后 mask 失效、全屏右键误开菜单）
+- 风险等级: **low**（仅 `qml/RightClickMenu.qml`；不动后端接口）
+- 目标: 再次右键/点击空白关闭菜单后**不再立刻重开**；mask/置顶占用在重开、关闭乱序时也**严格配对释放**。
+- 上一轮（全仓注释精简）见「变更记录」2026-12-06 第二条。
 
 
 **风险等级判定（本仓库口径）**
@@ -22,15 +21,16 @@
   文件管理页这类会读写用户数据的模块。
 
 ## 接口契约
-- **无接口变化**：不新增/删除 `@Slot`、`@Property`、信号、QML 属性或文件。
-- 判定标准：Python 去 docstring 后 AST 完全一致；QML 剔除注释后逐行一致。
+- **无接口变化**：只改 `RightClickMenu.qml` 内部；`hideWidgetMask/showWidgetMask/holdTopmost/releaseTopmost`
+  仍按引用计数调用，只是菜单实例保证每个占用只释放一次。
+- 行为：菜单关闭后 300ms 内的 `openAt` 忽略（避免同一次点击关旧开新）。
 
 ## 文件所有权
 | 文件/目录 | 主责Agent | 状态 |
 |---|---|---|
-| `main.py`（按 4 段拆分后并行精简，拼回并校验 AST） | Orchestrator + main-a/b/c/d | 完成 |
-| `qml/**`（5 组并行精简，逐文件校验） | Orchestrator + qml-1..5 | 完成 |
-| `TASK_STATE.md` / `docs/CHANGELOG-unreleased.md` | Orchestrator | 完成 |
+| `qml/RightClickMenu.qml`（冷却 + overlay 占用配对） | Orchestrator | 完成 |
+| `_dev/_verify_shapes_qml.py`（[S5] 7 条 + 桩计数/几何属性） | Orchestrator | 完成 |
+| `TASK_STATE.md` / `docs/CHANGELOG-unreleased.md` / `.github/agents/memory/index.md` | Orchestrator | 完成 |
 
 
 > 约定：同一文件同一时间只能有一个写者；Reviewer/Explorer 永远只读。
@@ -73,19 +73,14 @@
   本轮改动在其上、**尚未提交**
 
 ## 测试结果
-- 命令: `python -m py_compile main.py` + 六套 `_dev/_verify_*.py` + 注释等价校验
-- 结果: compile=0；六套断言全部「FAILED: 无 —— 全部通过」；`_comment_only_check.py` PASS。
-- 注释等价校验（`_dev/_comment_only_check.py`，基线存于 `_dev/_comment_baseline/`）：
-  - Python：去 docstring 后 AST 与改前完全一致（代码/字符串/日志零变化）；
-  - QML：剔除 `//`、`/* */` 后逐行一致（31 个文件全部 PASS）。
-- 注释量：`main.py` 1390 → 540 行（-61%），文件 13052 → 11081 行；QML 1151 → 362 行（-69%）。
-- 像素一致性：`_render_menu.py` 本轮跑出的 112 张 PNG 与基线 MD5 全部一致。
-- 已知基线问题（本轮改动前即存在，非回归）：
-  - `_verify_shapes.py` 断言全 PASS，但解释器退出时 `QThread: Destroyed while thread is still running`
-    → 退出码 `0xC0000409`；用基线 `main.py` 复跑同样复现。
-  - `_render_menu.py` 在“整窗截图”阶段陷入 `LessonsDisplay.qml:74` 的 QML polish 死循环；
-    用基线 `main.py` + 基线 QML 复跑同样卡住。菜单小图阶段（112 张）正常完成。
-  - `_verify_shapes_qml.py` 在 9 路并发时出现 4 条动画时序断言抖动，单独重跑全 PASS。
+- 命令: `python -m py_compile main.py` + 六套 `_dev/_verify_*.py`
+- 结果: 六套断言全部「FAILED: 无 —— 全部通过」；本轮只改 QML，`main.py` 未动。
+- 新增断言 `_verify_shapes_qml.py` **[S5] 7 条**：
+  - 打开时 mask/置顶各占 1 次；重复 `openAt` 不重复占（同一实例一份）；
+  - 关闭后各释放 1 次；刚关闭 300ms 内 `openAt` 被忽略（不重开、不再占）；
+  - 冷却结束后可正常重开；最终关闭后计数全部归零。
+- 已知基线问题（非本轮回归）：`_verify_shapes.py` 解释器退出时 QThread 析构崩溃（断言全 PASS 后）；
+  `_render_menu.py` 整窗截图阶段 polish 死循环（基线同样复现）。
 - 时间: 2026-12-06
 
 
@@ -129,6 +124,14 @@
   下一版号（`1.1.1` 还是 `1.2.0`）待作者决定。
 
 ## 变更记录
+- 2026-12-06 · **修「再次右键胶囊后旧菜单关闭又立即重开、mask 失效、全屏右键误开菜单」**。
+  根因：Qt 弹出窗在菜单外按下时已被系统关闭，主窗口只收到 release 并再次调用 `openAt`；
+  同一 Menu 实例关闭/重开时 `onClosed` 可能丢失，`hideWidgetMask` 与 `showWidgetMask` 不能严格配对
+  → `_mask_hide_refs` 泄漏，mask 永不恢复。
+  修法（`qml/RightClickMenu.qml`）：① `lastClosedAt` 300ms 冷却，刚关闭的同一次点击不再 `openAt`；
+  ② mask/置顶改为 `overlayHeld` 单实例占用 + `onVisibleChanged` 配对释放。
+  断言 `_verify_shapes_qml.py` [S5] 7 条；六套回归断言全 PASS；`RightClickMenu.qml`
+  （MD5 `4FD98407AF845A5478A06B3CDDA2D099`）已同步安装副本。**未提交 git**。
 - 2026-12-06 · **全仓注释精简（代码零变化）**。`main.py` 注释 1390 → 540 行、文件 13052 → 11081 行；
   `qml/**` 注释 1151 → 362 行（31 个文件）。删除复述代码、历史叙事（“用户要求/原来/实测/曾尝试”）、
   ASCII 横幅、空 docstring 段落；保留接口契约、坐标/存储/撤销/多指/缓存等不变量与坑位（1~2 行）。
