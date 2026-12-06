@@ -1,11 +1,7 @@
 import QtQuick 2.15
 import Qt5Compat.GraphicalEffects
 
-// 自绘"清屏"菜单（纯 Item，不依赖 Popup/Overlay）：
-// 内含一个白色圆形滑块（无论深浅色均白色），将其从左拖拽到右侧即清空全部笔迹
-// （保留旧数据文件并新建空白会话）。轨道为短胶囊沟槽，包裹在滑块外围。
-// 背景/边框/阴影与工具栏胶囊一致（半透明灰 + 白色 1px 边框 + 阴影）。
-// 显示由 SpecialModeToolbar 通过 visible + x/y 定位控制。
+// 清屏菜单：滑块从左拖到最右即清空全部笔迹（保留旧文件、新建空白会话）。
 Item {
     id: root
     signal eraseAllRequested()
@@ -13,7 +9,7 @@ Item {
     readonly property bool lightMode: lessonsBackend.mode === "whiteboard"
     readonly property color fg: lightMode ? "#E6000000" : "#E6FFFFFF"
     readonly property color trackBg: lightMode ? "#26000000" : "#40FFFFFF"
-    // 滑块始终白色（深浅色一致），加 1px 深色描边保证在浅色轨道上也清晰可见
+    // 滑块始终白色，深色描边保证在浅色轨道上也清晰可见
     readonly property color thumbColor: "#FFFFFFFF"
     readonly property color thumbBorder: "#40000000"
     readonly property color capsuleColor: lightMode ? "#BBFFFFFF" : "#BB0A0A0A"
@@ -27,7 +23,6 @@ Item {
     width: 140
     height: 104
 
-    // 阴影与工具栏胶囊一致（半透明灰 13%）
     DropShadow {
         anchors.fill: parent
         source: menuBgRect
@@ -58,13 +53,11 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
         }
 
-        // 短胶囊轨道（包裹在滑块外围）+ 白色滑块：拖到最右侧触发清屏
         Item {
             id: slider
             width: parent.width
             height: 36
 
-            // 轨道：水平居中，两端距菜单左右各 trackGap；高 > 滑块，上下包裹滑块
             Rectangle {
                 id: track
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -75,7 +68,6 @@ Item {
                 color: root.trackBg
             }
 
-            // 滑块：始终白色；初始在轨道最左，左右行程各留 thumbGap（与上下包裹间距一致）
             Rectangle {
                 id: thumb
                 width: root.thumbSize

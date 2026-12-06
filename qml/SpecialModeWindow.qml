@@ -1,27 +1,22 @@
 import QtQuick 2.15
 import RinUI
 import QtQuick.Window 2.15
-// 手写板功能前端组件（底部工具栏/笔与橡皮菜单/页面列表/选择工具/圆按钮）已整理到子目录 specialmode，
-// 经相对目录导入后 SelectionOverlay/SelectionToolbar/SpecialModeToolbar 等类型可直接实例化。
+// specialmode 子目录经相对导入；QtQuick.Window 必须在 RinUI 之后 import，
+// 否则根 Window 解析成 RinUI 带系统控件的 Window。
 import "specialmode"
 
-// QtQuick.Window 必须在 RinUI 之后 import：否则根 Window 会被解析为 RinUI 的 Window
-// （windows/window/Window.qml，带 CtrlBtn 系统窗口控件：最小化/关闭），从而出现窗口控件。
-
-// 特殊模式（白板/熄屏）专用全屏窗口：进入时隐藏创建，动画完成后由 Python 端
-// show()+FullScreen 直接显示（无渐变动画）全屏置顶；不能写 visibility:FullScreen（会覆盖 visible:false 创建即显示）。
+// 特殊模式全屏窗口：由 Python 端 show()+FullScreen 显示；
+// 不能写 visibility:FullScreen（会覆盖 visible:false，创建即显示）。
 Window {
     id: root
     visible: false
-    // 不用 QML flags 常量：某些真实环境创建时 QML 常量 flags 未即时生效会露出系统标题栏；
-    // 窗口样式完全由 Python 端 setFlags 控制（_prepare_special_window 创建即强制 + 显示时再强制 + _force_topmost 兜底）
+    // flags 完全由 Python 端 setFlags 控制；QML 常量 flags 在部分环境创建时不生效会露标题栏。
     color: "transparent"
     x: 0
     y: 0
     width: Screen.width
     height: Screen.height
 
-    // 背景层（纯色）
     Rectangle {
         id: backgroundLayer
         anchors.fill: parent
@@ -31,9 +26,8 @@ Window {
         }
     }
 
-    // 笔迹显示（仅交互智能平板）：在背景之上、课程条之上（可遮挡课程列表），
-    // 但仍在右键菜单/工具栏之下。由 Python WhiteboardBackend 烘焙 QImage，经
-    // image://whiteboard 提供；每次笔迹变化 backend.imageVersion 递增触发 source 刷新。
+    // 笔迹显示（仅交互智能平板）：后端烘焙 QImage，imageVersion 递增刷新 source；
+    // 位于课程条之上，菜单/工具栏之下。
     Image {
         id: whiteboardImg
         objectName: "whiteboardImg"
@@ -44,21 +38,18 @@ Window {
         smooth: true
     }
 
-    // 橡皮指示圆（可以用**多个**：多指同时擦除时每个触控点一个；靠得很近的触控点
-    // 合并成一个"大橡皮"，恰好把它们圈起来）。
-    // 尺寸：默认 32px 直径（= 默认橡皮），触控点接触面积更大时按比例放大但**不小于默认值**。
+    // 橡皮指示圆可多个：多指各一，中心距 < eraserMergeDist 合并成外接大圆；默认 32px，触控面大时放大但不小于默认。
     readonly property int eraserBaseSize: 32
-    readonly property real eraserMergeDist: 72   // 中心距 < 72px 的橡皮触控点合并成一个大橡皮
+    readonly property real eraserMergeDist: 72
     property var eraserCircles: {
         if (lessonsBackend.activeTool !== 2) return []
         var list = touchDrawArea.unitCircles
-        if (list && list.length > 0) return list          // 触控（可多指/合并）
-        if (drawingArea.penDown)                          // 鼠标/数位板：单个默认大小
+        if (list && list.length > 0) return list
+        if (drawingArea.penDown)
             return [{ x: drawingArea.lastPt.x, y: drawingArea.lastPt.y, d: eraserBaseSize }]
         return []
     }
-    // 橡皮指示圆（白色填充 + 黑色 1px 边框，深浅色一致）。
-    // 固定 10 个 delegate（= 最大触控点数），只更新属性/可见性 → 高频移动时不重建项。
+    // 固定 10 个 delegate（最大触点数），只改属性 → 高频移动不重建项。
     Repeater {
         objectName: "eraserIndicators"
         model: 10
@@ -81,15 +72,8 @@ Window {
         }
     }
 
-    // 蓝色 1px 虚线引导线（多处共用同一个 Canvas，颜色与选中蓝边一致）：
-    //   ① 图形绘制的"可等边直线"吸附（后端 figureSnapGuide）；
-    //   ② 圆的绘制过程中的半径；
-    //   ③ 椭圆：第一阶段的两焦点连线 / 第二阶段 探针→两焦点 两条连线；
-    //   ④ 选中笔迹四角缩放时的"等比例缩放直线"（后端 scaleAspectGuide）；
-    //   ⑤ 多边形随心画的"缺口连线"（两端未连线端点之间）——它被等长/平行吸附命中时
-    //      改画成"笔迹颜色/粗细的虚线 + 外侧 2px 蓝"（见下面的 gapInk 分支）。
-    // 后端给的是"扁平的多段" [x0,y0,x1,y1, x0,y0,x1,y1, ...]；未吸附/未拖拽时不显示。
-    // 虚线分段手绘（Canvas 的 setLineDash 不可靠）。
+    // 蓝色 1px 虚线引导线（共用 Canvas）：图形吸附/圆半径/椭圆焦点/缩放等比例/多边形缺口；
+    // 后端给扁平多段，虚线手绘（setLineDash 不可靠）；缺口被吸附时走 gapInk。
     Canvas {
         id: figureSnapGuide
         objectName: "figureSnapGuide"
@@ -101,15 +85,12 @@ Window {
             var s = whiteboardBackend.scaleAspectGuide
             return (s !== undefined && s !== null && s.length >= 4) ? s : []
         }
-        readonly property color guideColor: "#1E88E5"      // = SELECTION_BLUE
-        // 命中的是"缺口连线"（多边形随心画被等长/平行吸附）时，**不再画成加粗的蓝虚线**，
-        // 而是按用户要求：**用笔迹的颜色、粗细**在这个缺口处画一条**实线**（预告"闭合后会
-        // 生成的那条边"），并在其**外侧描 2px 蓝**；实线与描边都用 **60% 不透明度**
-        //（先按"线宽 + 4"铺蓝底、再把笔迹色盖回中间，与命中边的蓝色 2px 描边同一套画法）。
+        readonly property color guideColor: "#1E88E5"
+        // gapInk：缺口被等长/平行吸附时，按笔迹颜色/粗细画实线 + 外侧 2px 蓝（60% 不透明，真描边）。
         readonly property bool gapInk: whiteboardBackend.figureSnapBoldGuide === true
                                        && String(whiteboardBackend.figureGapColor || "") !== ""
         readonly property real gapW: Math.max(0.5, whiteboardBackend.figureGapWidth || 4.0)
-        readonly property real gapAlpha: 0.6        // 缺口实线 + 蓝描边的不透明度（用户要求）
+        readonly property real gapAlpha: 0.6
         readonly property int guideWidth: 1
         readonly property int dashLen: 7
         readonly property int gapLen: 6
@@ -120,7 +101,6 @@ Window {
         onHeightChanged: requestPaint()
         onVisibleChanged: requestPaint()
         Component.onCompleted: requestPaint()
-        // 沿一条线段按"划 / 空"逐段手绘（Canvas 的 setLineDash 不可靠）
         function dashLine(ctx, x0, y0, x1, y1, dashPx, gapPx) {
             var dx = x1 - x0, dy = y1 - y0
             var len = Math.hypot(dx, dy)
@@ -143,10 +123,6 @@ Window {
             var n = Math.floor(guide.length / 4)
             var s
             if (gapInk) {
-                // 缺口连线：笔迹色**实线** + **外侧** 2px 蓝，两者都 60% 不透明度。
-                // 做法（真"描边"而不是"垫底"）：先按 w+4 铺蓝 → destination-out 擦掉中间 w 的带
-                //（只在本 Canvas 上留外侧各 2px 蓝，不影响画布图）→ 再画笔迹色实线（w）。
-                // 这样半透明笔迹不会被蓝色垫底"染蓝"，颜色就是 60% 的笔迹色（用户要求）。
                 ctx.lineCap = "round"
                 ctx.globalAlpha = gapAlpha
                 ctx.strokeStyle = guideColor
@@ -187,11 +163,7 @@ Window {
         }
     }
 
-    // 等边吸附 / 焦点 / 渐近线提示胶囊：虚线边框 + 左侧小图形 + 名称。
-    // 显示时机：形状绘制中（penDown）或正在拖两阶段图形的焦点/端点手柄（focusProbeDragging）；
-    // 位置：拖手柄时用后端探针位置（鼠标就在手柄上），否则鼠标上方 26px。
-    // （多边形随心画的**夹角文字**是另一颗胶囊，见下面的 angleHint；
-    //   等长/平行吸附的两条边蓝色 2px 描边由后端画进画布图，见 main.py `_draw_pf_highlight`。）
+    // 提示胶囊：虚线边框 + 小图形 + 名称；拖手柄时锚后端探针位置，否则鼠标上方 26px。
     SnapHint {
         id: snapHint
         objectName: "snapHint"
@@ -209,7 +181,6 @@ Window {
             return (m && m[shapeKind] !== undefined) ? m[shapeKind] : 1.0
         }
         lightMode: lessonsBackend.mode === "whiteboard"
-        // 提示锚点：拖手柄时用后端探针位置（绘制区的 lastPt 此时是旧值），否则鼠标位置
         readonly property point anchorPt: {
             if (probeDragging) {
                 var p = whiteboardBackend.focusProbePoint
@@ -217,14 +188,11 @@ Window {
             }
             return drawingArea.lastPt
         }
-        // 鼠标上方 26px、水平居中于鼠标；夹在窗口内
         x: Math.max(4, Math.min(root.width - width - 4, anchorPt.x - width / 2))
         y: Math.max(4, anchorPt.y - height - 26)
     }
 
-    // 夹角角度提示胶囊（多边形随心画）：**无小图标**、只有「xx°」。
-    // 位置：后端 figureAngleAnchor = 内角平分线上距顶点**固定 28px** 的一点 → 胶囊**以该点为中心**
-    //（于是胶囊几何中心恒好在角平分线上、距顶点 28px；不管当前是闭合/平行/等长/纯角度吸附都显示）。
+    // 夹角提示：无图标只显示角度；锚点为后端内角平分线上距顶点 28px 的点，胶囊以其为中心。
     SnapHint {
         id: angleHint
         objectName: "angleHint"
@@ -243,27 +211,21 @@ Window {
         y: hasAnchor ? Math.max(4, Math.min(root.height - height - 4, anchor[1] - height / 2)) : 0
     }
 
-    // 横平竖直吸附的第二个提示（带小图标"两个指向两侧的箭头"，弹在已有提示的**上方**）：
-    // · 椭圆/双曲线定焦点、抛物线定焦准距线段：两个提示上下叠放（提示文字「水平排列」/「竖直排列」）
-    // · **画线型**（直线/虚线/波浪线/箭头/…）：没有主提示（figureSnapKind 为空），
-    //   这个提示直接弹在鼠标上方 26px（提示文字「水平」/「竖直」）
+    // 横平竖直吸附的第二提示，叠在主提示上方；画线型（无主提示）时直接弹在鼠标上方。
+    // ⚠️ 拖拽状态与锚点必须写 snapHint.xxx：这两个属性属于主提示，裸名会 ReferenceError。
     SnapHint {
         id: alignHint
         objectName: "alignHint"
         z: 48
-        // ⚠️ 拖拽状态与锚点都必须用 `snapHint.xxx`（`probeDragging`/`anchorPt` 是主提示自己的
-        // 属性，不是根级属性；直接写裸名会 ReferenceError → 拖手柄时第二个提示根本不显示）
         readonly property bool dragging: drawingArea.penDown || snapHint.probeDragging
         visible: dragging && String(whiteboardBackend.figureAlignKind || "") !== ""
         shapeKind: visible ? whiteboardBackend.figureAlignIcon : ""
-        // 小图形按"等边"比例画（三角/正方形/圆等）；alignh/alignv 这类箭头不在表里 → 1.0
         shapesAspect: {
             var m2 = whiteboardBackend.shapeAspects
             return (m2 && m2[shapeKind] !== undefined) ? m2[shapeKind] : 1.0
         }
         label: visible ? whiteboardBackend.figureAlignName : ""
         lightMode: lessonsBackend.mode === "whiteboard"
-        // ⚠️ 锚点要用 `snapHint.anchorPt`（anchorPt 是主提示自己的属性，不是根级属性）
         readonly property point pt: snapHint.anchorPt
         readonly property real baseY: snapHint.visible
                                       ? snapHint.y
@@ -278,8 +240,7 @@ Window {
            : baseY
     }
 
-    // 绘制鼠标区：笔/橡皮/形状工具按下拖动绘制；层级在课程条之上（可在课程列表区域绘制），
-    // 仍在工具栏/菜单/右键菜单之下（工具栏 z1000 优先），不响应右键（留给菜单）
+    // 绘制鼠标区：笔/橡皮/形状工具；在课程条之上、工具栏/菜单之下，不响应右键。
     MouseArea {
         id: drawingArea
         objectName: "drawingArea"
@@ -289,8 +250,7 @@ Window {
         z: 50
         property bool penDown: false
         property point lastPt: Qt.point(0, 0)
-        // 当前是否形状工具（3）：按下至松开 = 一条线，松开后由后端发 shapeFinished
-        // 让工具自动回退到之前的选择/笔/橡皮（工具栏指示器随之原地渐隐/渐显）
+        // 形状工具（3）：按下至松开 = 一条线，松开后后端发 shapeFinished 让工具回退。
         readonly property bool shapeMode: lessonsBackend.activeTool === 3
         enabled: settingsBackend.getString("device_type") === "interactive_panel"
                  && (lessonsBackend.activeTool === 1 || lessonsBackend.activeTool === 2
@@ -298,19 +258,17 @@ Window {
                  && root.visible
         onPressed: (mouse) => {
             if (mouse.button !== Qt.LeftButton) return
-            // 点击画布时关闭已打开的工具栏菜单
             var tbi = toolbarLoader.item
             if (tbi && tbi.closeMenus) tbi.closeMenus()
             penDown = true
             lastPt = Qt.point(mouse.x, mouse.y)
             if (shapeMode) {
-                // 形状线：粗细/颜色取笔工具的设置；线型取形状菜单当前选择
                 whiteboardBackend.beginLine(lessonsBackend.lineStyle, lessonsBackend.penColor,
                                             lessonsBackend.penWidth, mouse.x, mouse.y)
             } else if (lessonsBackend.activeTool === 1) {
                 whiteboardBackend.beginStroke(0, lessonsBackend.penColor, lessonsBackend.penWidth, mouse.x, mouse.y)
             } else {
-                // 橡皮直径 = 默认 32 屏幕 px（换算成画布单位，缩放变化时屏幕尺寸恒定）
+                // 橡皮直径 32 屏幕 px → 画布单位（缩放时屏幕尺寸恒定）。
                 whiteboardBackend.beginStroke(1, "", touchDrawArea.canvasSize(root.eraserBaseSize),
                                               mouse.x, mouse.y)
             }
@@ -337,12 +295,8 @@ Window {
         }
     }
 
-    // 多指触控（仅交互智能平板 + 笔/橡皮工具）：多根手指**同时**各自画一笔。
-    // 每指用 TouchPoint.pointId 作为独立通道（后端 beginStrokeT/moveStrokeT/endStrokeT），
-    // 状态（位置/速度→粗细）与提交（撤销入栈）都按各指独立处理。
-    // 圈选、绘制图形等仍只支持单指：本触控区在这些工具下 enabled=false，
-    // 触摸会被 Qt 合成为鼠标事件交给上面的 drawingArea（原有单指行为不变）。
-    // mouseEnabled=false：真实鼠标/数位板（走 MouseArea）不会被此区吞掉。
+    // 多指触控（仅平板 + 笔/橡皮）：每指用 pointId 独立通道；其它工具下禁用，
+    // 触摸回落为鼠标事件；mouseEnabled=false 不吞真实鼠标/数位板。
     MultiPointTouchArea {
         id: touchDrawArea
         objectName: "touchDrawArea"
@@ -354,44 +308,38 @@ Window {
         enabled: settingsBackend.getString("device_type") === "interactive_panel"
                  && (lessonsBackend.activeTool === 1 || lessonsBackend.activeTool === 2)
                  && root.visible
-        // pid → true（已在绘制的**笔**），避免同一点被重复 begin
+        // pid → true（避免同一点重复 begin）
         property var activeIds: ({})
-        // 擦除：pid → {x, y, size}（视口坐标；size = 该触控点对应的橡皮擦直径，屏幕 px）
         property var eraserPts: ({})
-        // 当前"橡皮擦单元"：成员 key → {merged, pids, c, cid}（成员变化时整组重建）
         property var eraserUnits: ({})
         property int nextClusterId: 1
-        // 供指示圆使用：每个单元的圆心/直径（屏幕 px）
         property var unitCircles: []
 
         function closeMenusOnce() {
             var tbi = toolbarLoader.item
             if (tbi && tbi.closeMenus) tbi.closeMenus()
         }
-        // 屏幕 px → 画布单位（后端几何一律画布坐标；界面尺寸要按屏幕像素恒定）
         function canvasSize(px) {
             var s = whiteboardBackend.viewScale
             if (!s || s <= 0) s = 1
             return px / s
         }
-        // 触控点面积/直径 → 橡皮擦直径（屏幕 px）：默认 32 为下限，接触面更大时放大
+        // 触控面 → 橡皮直径：Qt6 用 ellipseDiameters（部分平台 diameter/area），32 下限、160 上限。
         function touchEraserSize(tp) {
-            // 触控点接触面大小：Qt 6 用 ellipseDiameters（接触椭圆宽高），
-            // 部分平台给 diameter / area；都没有时用默认橡皮大小。
             var d = 0
             if (tp.ellipseDiameters !== undefined && tp.ellipseDiameters !== null) {
                 var ew = tp.ellipseDiameters.width
                 var eh = tp.ellipseDiameters.height
-                if (ew > 0 && eh > 0) d = (ew + eh) / 2        // 椭圆等效直径
+                if (ew > 0 && eh > 0) d = (ew + eh) / 2
                 else d = Math.max(ew || 0, eh || 0)
             }
             if (d <= 0 && tp.diameter !== undefined && tp.diameter > 0) d = tp.diameter
             if (d <= 0 && tp.area !== undefined && tp.area > 0)
-                d = 2 * Math.sqrt(tp.area / Math.PI)           // 面积 → 等效直径
+                d = 2 * Math.sqrt(tp.area / Math.PI)
             var s = Math.round(d * 1.25)
             return Math.max(root.eraserBaseSize, Math.min(160, s))
         }
-        // 贪婪聚类：与已有组中心距离 < 72px 就并进去（按 pid 顺序稳定）
+        // 贪婪聚类：距组中心 < 72px 并入（按 pid 顺序稳定）。
         function computeGroups() {
             var ids = []
             for (var k in eraserPts) ids.push(Number(k))
@@ -416,7 +364,7 @@ Window {
             }
             return groups
         }
-        // 一组的橡皮擦：单指 = 它自己；多指 = **恰好圈住它们的圆**（外接圆）
+        // 单指=自身；多指=恰好圈住它们的外接圆。
         function unitCircle(group) {
             if (group.pids.length === 1) {
                 var q = eraserPts[group.pids[0]]
@@ -461,8 +409,7 @@ Window {
                 else whiteboardBackend.endStrokeT(u.pids[0])
             }
         }
-        // 把当前触控点状态同步给后端：成员集合变化的单元整组重建（= 合并/拆分），
-        // 其余只移动；同时更新指示圆。
+        // 同步触控状态：成员集合变化的单元整组重建（合并/拆分），其余只移动。
         function syncErasers() {
             var groups = computeGroups()
             var desired = ({})
@@ -487,7 +434,7 @@ Window {
 
         function beginPoint(tp) {
             var id = tp.pointId
-            if (lessonsBackend.activeTool === 2) {          // 橡皮：走"橡皮擦单元"
+            if (lessonsBackend.activeTool === 2) {
                 if (eraserPts[id] !== undefined) return
                 eraserPts[id] = { x: tp.x, y: tp.y, size: touchEraserSize(tp) }
                 syncErasers()
@@ -495,7 +442,6 @@ Window {
             }
             if (activeIds[id]) return
             activeIds[id] = true
-            // 笔：与 MouseArea 共用 penDown / lastPt（形状提示等 UI 依赖它）
             drawingArea.penDown = true
             drawingArea.lastPt = Qt.point(tp.x, tp.y)
             whiteboardBackend.beginStrokeT(id, 0, lessonsBackend.penColor,
@@ -563,23 +509,19 @@ Window {
                 flushAll(true)
             }
         }
-        // 工具切换 / 窗口隐藏 / 设备类型变化导致本区失效时：把还在画的手指收尾，
-        // 避免后端残留"进行中的笔划"（否则之后的重绘会一直带着它）。
+        // 本区失效时把在画手指收尾，避免后端残留进行中的笔划。
         onEnabledChanged: {
             if (!enabled && activeIds) flushAll(false)
         }
     }
 
-    // 笔 ↔ 橡皮互切时触控区仍是启用状态（两者都支持多指），不会触发 onEnabledChanged →
-    // 这里显式收尾：切换工具时把还在画的手指按"正常结束"提交（与 MouseArea 松手同语义）。
+    // 笔↔橡皮都在本区启用范围内，不会触发 onEnabledChanged，故工具切换时显式收尾。
     Connections {
         target: lessonsBackend
         function onActiveToolChanged() { touchDrawArea.flushAll(false) }
     }
 
-    // 选择工具覆盖层（圈选虚线/填充/边界矩形/四角把手/边框拖拽）：
-    // 层级在绘制区之上、底部工具栏/右键菜单/设置蒙层之下；仅"选择"工具时交互。
-    // 点击画布请求关闭所有菜单 → 父级统一处理。
+    // 选择工具覆盖层（z60）：在绘制区之上、工具栏/菜单之下；点画布请求关闭菜单。
     SelectionOverlay {
         id: selectionOverlay
         anchors.fill: parent
@@ -587,8 +529,7 @@ Window {
         onCloseMenusRequested: root.dismissAllMenus()
     }
 
-    // 两阶段图形（椭圆 / 双曲线）第二阶段的焦点手柄层：层级在绘制区（z50）之上、
-    // 选择层与工具栏之下；非该阶段时自身 visible=false（不拦截鼠标）。
+    // 两阶段图形第二阶段的焦点手柄层；非该阶段 visible=false 不拦鼠标。
     FocusHandles {
         id: focusHandles
         objectName: "focusHandlesLayer"
@@ -596,8 +537,7 @@ Window {
         z: 55
     }
 
-    // 课程显示（左上角）；宽度须用 root.width（parent 为 contentItem，窗口隐藏时宽度为 0 导致布局错乱）
-    // 层级在笔迹画布之下（笔迹可遮挡课程列表）；未在绘图时（选择工具）课程条仍可正常交互
+    // 课程显示（左上角）；宽度须用 root.width（window 的 contentItem 隐藏时宽度为 0 会布局错乱）。
     Loader {
         id: uiLoader
         objectName: "specialUiLoader"
@@ -614,8 +554,7 @@ Window {
         }
     }
 
-    // 底部工具栏（仅"交互智能平板"设备可见）：层级高于课程条与右键菜单（rightClickArea z999）、
-    // 低于设置蒙层（Dialog Overlay 天然最顶）；工具栏拦截自身区域右键（未来独立右键菜单）。
+    // 底部工具栏（仅平板可见）：z1000，在课程条/右键菜单之上、设置蒙层之下。
     Loader {
         id: toolbarLoader
         objectName: "specialToolbarLoader"
@@ -630,7 +569,6 @@ Window {
         }
     }
 
-    // 工具栏擦除全屏请求 → 画布清空并新建会话（保留旧数据文件）
     Connections {
         target: toolbarLoader.item
         function onEraseAllRequested() {
@@ -639,27 +577,22 @@ Window {
         function onRequestCloseAllMenus() {
             if (selectionToolbar) selectionToolbar.closeMenus()
         }
-        // 数据管理按钮 → 打开数据管理页
         function onDataManagerRequested() {
             root.openDataManager()
         }
     }
 
-    // ---------- 数据管理页（已打开页面 + 历史页面）----------
-    // 用户要求：整个手写板上覆盖半透明黑蒙层、居中弹页、右上角 RinUI 图标关闭；
-    // **资源只在打开时占用** → 用 Loader 按需加载，关闭时 source 置空（组件连同缩略图一起销毁）；
-    // 并在关闭时清掉后端的历史缩略图缓存。
+    // 数据管理页：资源只在打开时占用 → Loader 按需加载，关闭置空 source 并清后端缓存。
     property bool dataManagerOpen: false
     Loader {
         id: dataManagerLoader
         objectName: "dataManagerLoader"
         anchors.fill: parent
-        z: 1010                     // 高于工具栏(z1000)/浮动工具栏(z1001)、低于设置对话框
+        z: 1010                     // 高于工具栏/浮动工具栏，低于设置对话框
         source: root.dataManagerOpen ? "specialmode/datamanager/DataManagerOverlay.qml" : ""
         onLoaded: {
             item.closeRequested.connect(function() { root.closeDataManager() })
-            // 注意：先做后端动作再关闭（关闭会把弹层卸载掉，若在处理器里同步销毁
-            // 正在发信号的项，后面的语句会被中断）
+            // 先做后端动作再关闭：同步销毁发信号者会中断后续语句。
             item.pageRequested.connect(function(index) {
                 whiteboardBackend.switchToPage(index)
                 root.closeDataManager()
@@ -674,8 +607,7 @@ Window {
         root.dismissAllMenus()
         root.dataManagerOpen = true
     }
-    // 关闭：卸载组件（推迟到下一拍，避免在信号的处理器里销毁发信号者），
-    // 并清掉后端的历史缩略图缓存（资源只在打开时占用）
+    // 推迟卸载：避免在信号处理器里销毁发信号者；同时清后端缓存。
     function closeDataManager() {
         if (!root.dataManagerOpen)
             return
@@ -686,15 +618,13 @@ Window {
         whiteboardBackend.clearDataManagerCache()
     }
 
-    // 选中笔划的浮动工具栏（粗细/颜色）：层级高于底部工具栏(z1000)、低于设置蒙层；
-    // 位置跟随选中矩形（下方 8px，放不下在上方），仅"选择"工具且有选中时显示。
+    // 选中笔迹的浮动工具栏（z1001）：位于底部工具栏之上、设置蒙层之下。
     SelectionToolbar {
         id: selectionToolbar
         z: 1001
     }
 
-    // 点击二级菜单以外的任意位置自动关闭（仅当工具栏菜单/浮动工具栏二级菜单打开时启用；
-    // 低于底部工具栏与浮动工具栏不挡按钮/菜单，只接左键；点画布时先关菜单，再点才绘制）
+    // 点菜单外关闭；z998 低于工具栏，只接左键不挡按钮。
     MouseArea {
         id: menuDismissArea
         objectName: "menuDismissArea"
@@ -710,19 +640,17 @@ Window {
 
     signal specialReady()
 
-    // 首次启动前先同步一次 RinUI 主题
     Component.onCompleted: {
         root.syncRinuiTheme()
     }
 
-    // 统一关闭所有已打开的菜单：底部工具栏菜单（笔/橡皮）+ 浮动工具栏二级菜单
     function dismissAllMenus() {
         var tbi = toolbarLoader.item
         if (tbi && tbi.closeMenus) tbi.closeMenus()
         if (selectionToolbar && selectionToolbar.closeMenus) selectionToolbar.closeMenus()
     }
 
-    // 插件深浅色 → RinUI 主题同步（whiteboard 浅 / blackboard 深 / normal 随系统主题）
+    // 模式 → RinUI 主题：whiteboard 浅、blackboard 深、normal 随系统。
     function syncRinuiTheme() {
         var dark = lessonsBackend.mode === "whiteboard" ? false
             : lessonsBackend.mode === "blackboard" ? true
@@ -730,8 +658,7 @@ Window {
         Theme.currentTheme = dark ? Theme.dark : Theme.light
     }
 
-    // 模式/系统主题变化时同步（与 LessonsDisplay 自定义 UI 的 effectiveDarkTheme 同帧更新）；
-    // 模式切换同时让笔迹画布按新模式重放（已画笔触的黑/白、彩色深浅随之切换显示色）
+    // 模式切换同时让笔迹画布按新模式重放（黑白/彩色深浅随模式变）。
     Connections {
         target: lessonsBackend
         function onModeChanged() {
@@ -739,7 +666,7 @@ Window {
             whiteboardBackend.setMode(lessonsBackend.mode)
         }
         function onThemeChanged() { root.syncRinuiTheme() }
-        // 切到笔/橡皮工具时清除当前选择（蓝色描边/矩形/浮动工具栏一并消失）
+        // 切到笔/橡皮时清除选择（描边/矩形/浮动工具栏一起消失）。
         function onActiveToolChanged() {
             if (lessonsBackend.activeTool !== 0) {
                 whiteboardBackend.clearSelection()
@@ -747,20 +674,19 @@ Window {
         }
     }
 
-    // 右键菜单（模仿主程序小组件右键菜单）：特殊模式提供"设置"与"退出xx模式"
+    // 右键菜单（同主程序小组件）：设置 / 退出当前模式。
     RightClickMenu {
         id: widgetMenu
         onSettingsRequested: settingsDialog.openDialog()
     }
 
-    // 右键打开菜单；已打开时再点空白关闭（左键由 closePolicy 关闭）不再重开
+    // 右键打开菜单；已打开时再点空白关闭，不再重开。
     MouseArea {
         id: rightClickArea
         anchors.fill: parent
         acceptedButtons: Qt.RightButton
         propagateComposedEvents: true
         z: 999
-        // 记录按下时菜单是否已打开，避免松开后在空白处重开
         property bool pressWhileOpen: false
         onPressed: {
             if (widgetMenu.opened) {
@@ -768,7 +694,6 @@ Window {
             }
         }
         onClicked: (mouse) => {
-            // 右键点击外部时也关闭已打开的二级菜单
             root.dismissAllMenus()
             if (widgetMenu.opened) {
                 widgetMenu.close()
@@ -779,7 +704,7 @@ Window {
         }
     }
 
-    // 设置对话框：模态遮罩在 Overlay 层天然最上层；打开时禁用 mask（否则被裁剪），关闭时恢复
+    // 设置对话框：模态遮罩在 Overlay 层最上层；打开时禁用 mask，否则被裁剪。
     SettingsDialog {
         id: settingsDialog
     }

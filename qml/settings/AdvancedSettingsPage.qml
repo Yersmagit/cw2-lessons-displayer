@@ -3,7 +3,7 @@ import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
 import RinUI
 
-// "高级"设置页：动画性能优化 / 恢复默认设置两个分组。根为 ColumnLayout，由 SettingsDialog 的 Flickable 承载滚动。
+// “高级”设置页：动画性能优化、恢复默认设置；分组标题额外 4px（spacing 4）。
 ColumnLayout {
     id: root
     spacing: 4
@@ -27,7 +27,6 @@ ColumnLayout {
     Text {
         typography: Typography.BodyStrong
         text: "恢复"
-        // 与上方选项保持 8px 间距（ColumnLayout spacing 4 + 额外 4px）
         Layout.topMargin: 4
     }
 
@@ -46,7 +45,6 @@ ColumnLayout {
                 resetFlyoutTimer.restart()
             }
 
-            // 恢复成功后按钮下方弹出的提示（含"好的"按钮，3 秒自动关闭）
             Flyout {
                 id: resetFlyout
                 parent: resetButton

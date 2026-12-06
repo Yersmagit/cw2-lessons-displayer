@@ -116,6 +116,15 @@
     `themeAccent` 由 1s 轮询同步（主程序设置页改色只写 `RinConfig`、**不发信号**），
     配置未 init 时回退 `RinUI` 的 `DEFAULT_CONFIG["theme_color"]`（否则 Theme 单例写出
     `"transparent"`，控件会看不见）。断言 `_verify_shapes.py` [39] / `_verify_shapes_qml.py` [S3]。
+27. **胶囊条 = 主程序小组件总宽 − `UI_RIGHT_INSET`（10px），x 仍按总宽算** →
+    右缘左移 10px、左缘不动。`uiWidth` 是**派生属性**，`_ui_width` 仍是主程序总宽
+    （`_update_widgets_width` 的变更检测、`update_position` 的锚点换算都用后者）。
+    描边走 `qml/CapsuleBorder.qml`（外 1px 灰渐变 + 内 1px 对角亮渐变，照搬主程序默认主题
+    `Widget.qml`），`borderWidth = 1 * scaleFactor`。
+    ⚠️ **踩过的坑**：`anchors.margins` / `radius` 若为 **NaN**（QML 测试桩没给
+    `scaleFactor` / `widgetRadius` / `bgOpacity`），Qt Quick 布局会**死循环**——
+    `_verify_shapes_qml.py` 会在窗口 `visible: true` + `pump()` 处卡死、CPU 100%，
+    看起来像"新组件有 bug"。桩必须给真实数值。
 ## 验证手法（照抄即可）
 - 六套回归 + `_dev\_render_menu.py`（「差异采样点: 0」+ 墨量比 ≈1.000）见 `AGENTS.md §3`。
 - 像素/几何问题的"对照实验"：先正常跑一遍，再手工复现旧状态，证明断言能抓到原来的 bug（而不是碰巧通过）。

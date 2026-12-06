@@ -1,13 +1,8 @@
 ﻿import QtQuick 2.15
 import Qt5Compat.GraphicalEffects
 
-// 选中笔划的浮动工具栏（自绘 Item）：形态/大小/配色/阴影与底部工具栏一致；
-// 层级高于底部工具栏、低于设置蒙层（由 SpecialModeWindow 以 z1001 放置）。
-// 尽量在选中矩形下方 8px 弹出；下方空间不够（超出屏幕）则贴到屏幕最底部；
-// 水平居中于矩形并夹在屏幕内。
-// 提供"克隆/删除/粗细/颜色"四个选项（选中全是形状线时再加一个"线型"），点击弹出二级菜单
-// （有空间在上方，否则在下方）；选择后同时调整选中笔划的样式（由 WhiteboardBackend
-// 的 setSelectionXXX 处理并记录撤销）。
+// 选中笔迹的浮动工具栏（z1001）：外观/层级同底部工具栏；位置在选中矩形下方，越界则贴底并水平夹紧。
+// "克隆/删除/粗细/颜色"四项，选中全是形状线时多"线型"；二级菜单由 SelectionMenu 弹出。
 Item {
     id: root
     objectName: "selectionToolbar"
@@ -21,18 +16,15 @@ Item {
     readonly property int btnIconSize: 22
     readonly property int btnFontSize: 12
     readonly property int capsulePad: 4
-    // 胶囊高度 = 按钮高 + 上下各一个 capsulePad：保证按钮上边缘到工具栏上边框
-    // 的距离与两侧按钮到工具栏左右端的距离**相等**（底部工具栏同此关系）。
+    // 胶囊高 = btnSize + 上下各一个 capsulePad，保证按钮上边距 = 侧边距（同底部工具栏）。
     readonly property int capsuleH: root.btnSize + root.capsulePad * 2
     readonly property int capsuleRadius: capsuleH / 2
 
-    // 仅"选中笔划存在"且处于"选择"工具时显示
     visible: whiteboardBackend.hasSelection && lessonsBackend.activeTool === 0
 
     width: row.width + root.capsulePad * 2
     height: root.capsuleH
 
-    // 阴影（与工具栏一致：半透明灰 13%）
     DropShadow {
         anchors.fill: parent
         source: bgRect
@@ -63,7 +55,6 @@ Item {
             btnSize: root.btnSize
             iconSize: root.btnIconSize
             fontSize: root.btnFontSize
-            // 单击克隆选中笔迹（偏移复制一份），旧笔迹取消选中、新笔迹选中
             onClicked: {
                 root.closeMenus()
                 whiteboardBackend.cloneSelection()
@@ -79,7 +70,6 @@ Item {
             btnSize: root.btnSize
             iconSize: root.btnIconSize
             fontSize: root.btnFontSize
-            // 单击直接删除选中笔迹（可撤销），删除后选择自动清除、工具栏隐藏
             onClicked: {
                 root.closeMenus()
                 whiteboardBackend.deleteSelection()
@@ -113,8 +103,7 @@ Item {
             objectName: "selLineStyleBtn"
             label: "线型"
             iconName: "ic_fluent_line_style_20_regular"
-            // 仅当“选中项全是形状线”时提供（手绘笔迹没有线型概念）；隐藏时宽度归零
-            // 以免在 Row 里占位
+            // 仅选中全是形状线时出现（手绘无线型）；隐藏时宽归零以免占 Row 空间。
             visible: whiteboardBackend.selectionLineHandles.length > 0
             width: visible ? root.btnSize : 0
             fg: root.fgColor
@@ -127,7 +116,7 @@ Item {
         }
     }
 
-    // 二级菜单：自绘置顶子对象，由 showMenu 定位（有空间在上方，否则下方）
+    // 二级菜单：自绘置顶子对象，由 showMenu 定位
     SelectionMenu {
         id: widthMenu
         objectName: "widthMenu"
@@ -150,8 +139,6 @@ Item {
         visible: false
         onColorSelected: (c) => whiteboardBackend.setSelectionColor(c)
     }
-    // 线型菜单：直线/虚线/点虚线/波浪线/点状虚线/双实线/箭头/双向箭头/光线/剖面线
-    // （仅选中全是线时可用）
     SelectionMenu {
         id: lineStyleMenu
         objectName: "lineStyleMenu"
@@ -169,7 +156,7 @@ Item {
         closeMenus()
         showMenu(menu, btn)
     }
-    // 二级菜单：优先在按钮上方（工具栏坐标），上方放不下（全局 y<0）则在下方
+    // 二级菜单优先在按钮上方，全局 y<0 时改到下方；x 夹在窗口内。
     function showMenu(menu, btn) {
         menu.visible = true
         var tl = btn.mapToItem(root, 0, 0)
@@ -188,8 +175,7 @@ Item {
     readonly property bool menusOpen: widthMenu.visible || colorMenu.visible
                                       || lineStyleMenu.visible
 
-    // 位置：尽量在选中矩形下方弹出；下方空间不够（会超出屏幕）则贴到屏幕最底部。
-    // 水平居中于矩形并夹在屏幕内。
+    // 位置：在选中矩形下方弹出，下方放不下则贴屏幕底；水平夹在窗口内。
     function reposition() {
         var r = whiteboardBackend.selectionRect
         if (!r || r.length < 4) return
@@ -198,7 +184,7 @@ Item {
         var cx = r[0] + r[2] / 2
         var y = r[1] + r[3] + 8
         if (y + root.height > winH)
-            y = winH - root.height     // 下方放不下 → 尽量贴最底部
+            y = winH - root.height
         if (y < 0) y = 0
         root.y = y
         root.x = Math.max(0, Math.min(winW - root.width, cx - root.width / 2))
@@ -211,14 +197,12 @@ Item {
         target: lessonsBackend
         function onActiveToolChanged() { root.reposition() }
     }
-    // 显示时重新定位；隐藏（切走选择工具）时关闭二级菜单（否则其仍占用菜单关闭层）
+    // 隐藏时必须关掉二级菜单，否则其仍占用菜单关闭层。
     onVisibleChanged: {
         if (visible) reposition()
         else closeMenus()
     }
-    // 按钮数量变化（选中项全是线时多出“线型”一项）会让 Row 宽度在布局抛光后才更新，
-    // 而首次 reposition() 可能发生在宽度更新之前 → 按旧宽度居中会偏右；
-    // 宽度一变就重新夹取一次 x。
+    // Row 宽度在布局抛光后才更新；首次定位若早于宽度更新会按旧宽度偏右，故宽度一变重新夹 x。
     onWidthChanged: if (visible) reposition()
     Component.onCompleted: reposition()
 }

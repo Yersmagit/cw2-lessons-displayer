@@ -1,24 +1,18 @@
 import QtQuick 2.15
 import Qt5Compat.GraphicalEffects
 
-// 浮动工具栏的二级菜单（自绘 Item，不依赖 Popup/Overlay，保证任何环境都能显示）：
-// - kind="width"：4 个粗细圆（半径=笔划粗细，选中画 1px 外圈边框），填充=选中笔划当前色
-// - kind="color"：两排 × 4 色圆（逻辑色名，显示 hex 随深浅色；选中外圈 1px 边框）
-// - kind="linestyle"：各种线型（仅“选中项全是形状线”时由浮动工具栏弹出），
-//   每项用共用组件 LineStylePreview 把线形直接画出来 + 名称，选中项高亮
-// 背景/边框/阴影与工具栏胶囊一致（半透明灰 + 白色 1px 边框 + 阴影）。
-// 显示/定位由 SelectionToolbar 通过 visible + x/y 控制（有空间在上方，否则下方）。
+// 浮动工具栏的二级菜单（自绘 Item，不依赖 Popup/Overlay）：kind = width | color | linestyle。
+// 背景/边框/阴影同工具栏胶囊；显示与定位由 SelectionToolbar 控制。
 Item {
     id: root
     signal widthSelected(real w)
     signal colorSelected(string c)
     signal lineStyleSelected(string style)
 
-    property string kind: "width"       // "width" | "color" | "linestyle"
+    property string kind: "width"
     property string title: "粗细"
-    property real selectedWidth: 3.0     // 选中笔划共同粗细（不同=0 → 不亮）
-    property string selectedColor: ""    // 选中笔划共同逻辑色（不同=空 → 不亮）
-    // 线型页：两列网格的行高/间距（高度按行数算，与其它两页不同）
+    property real selectedWidth: 3.0     // 共同粗细；不同=0 → 不选中
+    property string selectedColor: ""    // 共同逻辑色；不同=空 → 不选中
     readonly property int lineCellH: 50
     readonly property int lineCellGap: 6
     readonly property int lineRowSpacing: 2
@@ -42,7 +36,7 @@ Item {
     readonly property var colorRow1: ["mono", "red", "blue", "green"]
     readonly property var colorRow2: ["orange", "yellow", "cyan", "purple"]
 
-    // 逻辑颜色名 → 当前模式显示 hex（白板浅色=深色/黑，熄屏深色=浅色/白）
+    // 逻辑色名 → 当前模式的 hex（浅色模式用深色，反之用浅色）。
     function colorFor(logical) {
         if (logical === "mono") return root.lightMode ? "#000000" : "#FFFFFF"
         var lh = {"red": "#C62828", "blue": "#1565C0", "green": "#2E7D32",
@@ -53,7 +47,7 @@ Item {
     }
 
     width: 232
-    // 高度：粗细页 88 / 颜色页 132 / 线型页按**实际行数**算（两列 → 行数 = ⌈n/2⌉）
+    // 高度：粗细页 88、颜色页 132；线型页按行数算。
     readonly property int lineCount: Math.max(1, lessonsBackend.lineStyleItems.length)
     readonly property int lineRows: Math.ceil(root.lineCount / root.lineColCount)
     height: root.kind === "width" ? 88
@@ -61,7 +55,6 @@ Item {
           : 16 * 2 + 16 + 8 + root.lineRows * root.lineCellH
             + (root.lineRows - 1) * root.lineRowSpacing
 
-    // 阴影 + 背景（阴影与工具栏胶囊一致：半透明灰 13%）
     DropShadow {
         anchors.fill: parent
         source: menuBgRect
@@ -79,7 +72,6 @@ Item {
         border.color: root.capsuleBorder
     }
 
-    // 单个选项：内圆 + 选中外圈
     component OptionCell: Item {
         property real innerRadius: 6
         property color fillColor: "transparent"
@@ -116,7 +108,7 @@ Item {
             font.bold: true
         }
 
-        // 粗细：4 圆（半径=笔划粗细），填充=选中笔划当前色（无共同色时用 mono）
+        // 填充用选中笔划的共同色，无共同色时按 mono。
         Row {
             visible: root.kind === "width"
             width: parent.width
@@ -138,7 +130,6 @@ Item {
             }
         }
 
-        // 颜色：两排 × 4（选中=共同逻辑色）
         Row {
             visible: root.kind === "color"
             width: parent.width
@@ -180,9 +171,7 @@ Item {
             }
         }
 
-        // 线型：**两列**网格，每格上=线形预览（把线形直接画出来）、下=名称。
-        // 仅在“选中项全是形状线”时由浮动工具栏弹出（含手绘笔迹/图形的混选不显示该项）。
-        // 外面包一层普通 Item：Grid 不能直接做 Column 的子项再用 anchors 居中。
+        // Grid 不能直接作 Column 子项再 anchors 居中，需外包普通 Item。
         Item {
             visible: root.kind === "linestyle"
             width: parent.width

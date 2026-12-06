@@ -3,22 +3,25 @@ import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
 import RinUI
 
-// 设置对话框：复用 RinUI Dialog，模仿主程序 AddWidgetsDialog——左侧侧边栏（基本/特殊模式/高级）
-// + 右侧设置页 + 底部关闭；模态自带全屏遮罩。一般模式默认进"基本"页，特殊模式进"特殊模式"页；
-// 打开/关闭时禁用/恢复窗口 mask（否则遮罩/对话框被裁剪）。
+// 设置对话框：RinUI Dialog + 左侧栏切页 + 底部关闭；打开/关闭时禁用/恢复窗口 mask。
 Dialog {
     id: root
-    objectName: "pluginSettingsDialog"  // Python 侧（主程序设置页入口）findChild 用
+    objectName: "pluginSettingsDialog"  // Python 侧 findChild 用
     title: qsTr("LessonBoard 设置")
     modal: true
     width: 680
     height: 520
-    // 底部"关闭"按钮由 RinUI DialogButtonBox 自动渲染（与主程序一致）
     standardButtons: Dialog.Close
 
-    // 三个页面（标题 + 图标 + QML 文件）；"关于"页固定在侧边栏底部，单独用 aboutPage 定义。
-    // 特殊模式条目（specialMode:true）的标题/图标在 delegate 里随设备类型动态：
-    // 交互智能平板→"手写板模式"+whiteboard 图标；投影设备或其他→"特殊模式"+desktop 图标。
+    // 强调色跟随主程序：Utils 是每引擎单例，主程序改色不会传播到本窗口
+    Binding {
+        target: Utils
+        property: "primaryColor"
+        value: lessonsBackend.themeAccent
+        when: lessonsBackend.themeAccent !== ""
+    }
+
+    // 特殊模式条目标题/图标随设备类型变化（平板→手写板）
     property var pages: [
         { "title": "基本",     "icon": "ic_fluent_settings_20_regular",    "source": "settings/BasicSettingsPage.qml" },
         { "title": "特殊模式", "specialMode": true, "icon": "ic_fluent_paint_brush_20_regular", "source": "settings/SpecialModeSettingsPage.qml" },
@@ -27,12 +30,9 @@ Dialog {
     property var aboutPage: { "title": "关于", "icon": "ic_fluent_info_20_regular", "source": "settings/AboutSettingsPage.qml" }
     property int currentIndex: 0
 
-    // 打开：按模式选页，禁用 mask 并强制所有窗口置顶；页面延迟到对话框显示且布局稳定后再加载
-    // （见 pageDelayTimer 注释），避免首次打开即展开折叠项时说明文字失踪。
     function openDialog() {
         currentIndex = (lessonsBackend.mode === "normal") ? 0 : 1
-        sidebarList.currentIndex = currentIndex  // 同步侧边栏高亮（不能依赖绑定，见 sidebarList 注释）
-        // 先卸载页面，待对话框显示且 contentItem 布局稳定（pageDelayTimer）后再加载
+        sidebarList.currentIndex = currentIndex  // 手动同步（不能依赖绑定）
         pageLoader.active = false
         lessonsBackend.hideWidgetMask()
         lessonsBackend.holdTopmost()
@@ -40,9 +40,7 @@ Dialog {
         pageDelayTimer.start()
     }
 
-    // 页面延迟加载定时器：模态 Dialog 首次 open 时 contentItem 可能仍在布局（RinUI
-    // SettingExpander 的 header 布局会递归重排，中止后说明文字可能按错误尺寸布局而失踪——
-    // 手动"切到其他页再切回"（布局稳定后重建）即正常）。等 80ms 布局稳定后再加载页面。
+    // 模态 Dialog 首次 open 时布局未稳，SettingExpander 说明文字可能消失；等 80ms 再加载页面。
     Timer {
         id: pageDelayTimer
         interval: 80
@@ -52,12 +50,11 @@ Dialog {
         }
     }
 
-    // 关闭后恢复窗口 mask 与窗口层级，并重置页面索引（下次打开按模式重新选择）
     onClosed: {
         lessonsBackend.showWidgetMask()
         lessonsBackend.releaseTopmost()
         currentIndex = 0
-        sidebarList.currentIndex = 0  // 同步侧边栏高亮
+        sidebarList.currentIndex = 0
     }
 
     contentItem: Item {
@@ -66,27 +63,24 @@ Dialog {
             anchors.fill: parent
             spacing: 12
 
-            // 标题
             Text {
                 Layout.fillWidth: true
                 typography: Typography.Subtitle
                 text: root.title
             }
 
-            // 侧边栏 + 内容区（模仿主程序 AddWidgetsDialog）
             RowLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: 16
 
-                // 左侧侧边栏（185 宽）：上方可滚动页面列表，底部固定"关于"项
+                // 侧边栏 185px：上方页面列表 + 底部固定“关于”
                 ColumnLayout {
                     Layout.preferredWidth: 185
                     Layout.maximumWidth: 185
                     Layout.fillHeight: true
                     spacing: 0
 
-                    // 上方可滚动视图：前三个页面按钮（滚动区高度 = 侧边栏总高 - 底部"关于"项占用）
                     ListView {
                         id: sidebarList
                         objectName: "sidebarList"
@@ -94,10 +88,10 @@ Dialog {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         model: root.pages
-                        // 不能用 currentIndex 绑定（RinUI delegate onClicked 会赋值 view.currentIndex 解除绑定），改为手动同步
+                        // 不能绑定 currentIndex：delegate 点击会解除绑定
                         delegate: ListViewDelegate {
                             Layout.fillWidth: true
-                            // 兼容新版 RinUI：ListViewDelegate 已改为标准 ItemDelegate，用 contentItem 自定义内容
+                            // 新版 RinUI ListViewDelegate 用 contentItem 自定义内容
                             contentItem: RowLayout {
                                 spacing: 8
                                 Icon {
@@ -122,12 +116,11 @@ Dialog {
                             }
                             onClicked: {
                                 root.currentIndex = index
-                                sidebarList.currentIndex = index  // 此处显式保持与 root 一致
+                                sidebarList.currentIndex = index
                             }
                         }
                     }
 
-                    // 底部固定"关于"项（不在上方可滚动视图，点击切到关于页）
                     Item {
                         id: aboutItem
                         objectName: "aboutItem"
@@ -152,7 +145,6 @@ Dialog {
                             Behavior on color { ColorAnimation { duration: Utils.appearanceSpeed; easing.type: Easing.InOutQuart } }
                         }
 
-                        // 选择指示器（与 ListViewDelegate 内 Indicator 一致）
                         Rectangle {
                             id: aboutIndicator
                             width: 3
@@ -193,13 +185,12 @@ Dialog {
                             hoverEnabled: true
                             onClicked: {
                                 root.currentIndex = root.pages.length
-                                sidebarList.currentIndex = -1  // 取消上方列表高亮，仅"关于"高亮
+                                sidebarList.currentIndex = -1
                             }
                         }
                     }
                 }
 
-                // 右侧内容区：可上下滚动的设置项视图（无需垂直居中）
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -209,10 +200,8 @@ Dialog {
                         Layout.fillHeight: true
                         contentHeight: pageWrap.height
                         clip: true
-                        // 内容超出可视高度（可滚动）时显示 RinUI 滚动条（AsNeeded）
                         ScrollBar.vertical: ScrollBar {}
 
-                        // 包裹层："点空白处"的兜底鼠标区在 contentItem 最上层（见 blankFocusCatcher）
                         Item {
                             id: pageWrap
                             width: parent ? parent.width : 0
@@ -232,12 +221,7 @@ Dialog {
             }
         }
 
-        // 点“别的任何地方”都算结束输入：把焦点从正在编辑的文本框收走（→ 失焦即保存）。
-        // 关键：onPressed 里 mouse.accepted = false —— 这一层**不消费事件**，点击照常落到下面的
-        // 控件上（按钮/下拉/文本框/滚动条都还能用）；它只额外做一件事：把焦点交回设置页根。
-        // 必须铺满整个内容区：只在设置页背后铺时，点标题栏、点设置页下方的留白都收不到
-        // （Flickable 视口比页面高，留白不归 pageWrap）。
-        // 再向外扩 30px：Dialog 自身有内边距（实测左右各 24），那一圈也算“点别处”。
+        // 点空白失焦保存层：accepted=false 不消费事件；须铺满内容区并外扩 30px（覆盖 Dialog 内边距）。
         MouseArea {
             objectName: "blankFocusCatcher"
             anchors.fill: parent

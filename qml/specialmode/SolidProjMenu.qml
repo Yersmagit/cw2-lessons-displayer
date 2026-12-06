@@ -1,21 +1,14 @@
 import QtQuick 2.15
 import Qt5Compat.GraphicalEffects
 
-// 立体图形**测画方式**菜单（由底部工具栏在"形状菜单里选中圆柱 / 圆锥"后弹出，位置同样在按钮上方）：
-// - 与其它菜单同风格（半透明底 + 白色 1px 边框 + 阴影）；
-// - 两个格子：上 = 该测画方式下的**圆柱/圆锥小图**（ShapeIconPreview，与 Python 侧真实管线
-//   同一套投影系数 → 逐像素一致），下 = 名称（正等测 / 斜二测）；
-// - 当前测画方式（`whiteboardBackend.solidProjMode`）高亮；
-// - 点击 → projSelected(id)，由 SpecialModeToolbar 转给 `whiteboardBackend.setSolidProjMode`。
-// - **用户在菜单里选定后菜单不关**：直到开始绘制底面（点画布 → 工具栏 closeMenus）才关掉
-//   （用户要求："一旦用户开始绘制底面，就把这个菜单关掉，然后按菜单上的选择使用相应的
-//   测画法绘制底面"）。
+// 测画方式菜单（正等测/斜二测）：选中圆柱/圆锥后由工具栏弹出。
+// 选定后不自动关，直到开始画底面；小图与 Python 侧投影系数一致。
 Item {
     id: root
 
     signal projSelected(string mode)
 
-    // 小图画的立体图形（由工具栏在弹出前设为所选图形：圆柱 / 圆锥）
+    // 小图画的立体图形（圆柱/圆锥），弹出前由工具栏设置
     property string figureKind: "cylinder"
 
     // 深浅色（与工具栏一致：白板=浅色）
@@ -32,16 +25,16 @@ Item {
     readonly property int cellGap: 6
     readonly property int cellH: 54
     readonly property int cellW: 63
-    readonly property int items: 2                       // 正等测 / 斜二测
+    readonly property int items: 2
     readonly property int contentH: root.cellH
     readonly property var projItems: whiteboardBackend.solidProjItems
+    // 当前测画方式（whiteboardBackend.solidProjMode）高亮
     readonly property string current: whiteboardBackend.solidProjMode
 
     width: root.cellW * root.items + root.cellGap * (root.items - 1) + 28
     // 14(上) + 内容 + 14(下)
     height: root.contentH + 28
 
-    // 阴影 + 背景（与工具栏胶囊一致）
     DropShadow {
         anchors.fill: parent
         source: menuBgRect
@@ -59,7 +52,6 @@ Item {
         border.color: root.capsuleBorder
     }
 
-    // 测画方式格子：上 = 圆柱小图（该测画方式），下 = 名称；当前项高亮
     component ProjCell: Item {
         id: cell
         property string modeId: ""
@@ -81,8 +73,7 @@ Item {
             height: 22
             kind: root.figureKind
             projMode: cell.modeId
-            // 线条宽度与**形状菜单小图**完全一致（固定 2px，不跟笔触粗细变 —— 否则笔细时
-            // 小图可能看不清，用户要求）；颜色仍随当前笔色/深浅色（与形状菜单同理）
+            // 固定 2px 与形状菜单小图一致，不跟笔触粗细变
             lineWidth: 2
             lineColor: lessonsBackend.penColor === "mono"
                          ? root.fg : root.colorFor(lessonsBackend.penColor)
@@ -105,7 +96,6 @@ Item {
         }
     }
 
-    // 逻辑颜色名 → 当前模式显示 hex（与 PenMenu.colorFor 一致）
     function colorFor(logical) {
         if (logical === "mono") return root.lightMode ? "#000000" : "#FFFFFF"
         var lightHex = {"red":"#C62828","blue":"#1565C0","green":"#2E7D32",

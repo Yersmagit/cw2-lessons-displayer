@@ -4,19 +4,8 @@ import QtQuick.Shapes 1.15
 import RinUI
 import "."
 
-// 文件管理页（自绘），严格对齐设计稿「文件管理页样式 light/dark.svg」：
-// ┌ 面板 927×680、圆角 16（亮 #f2f2f2 / 暗 #292929）
-// ├ 标题「文件管理」x=29 20px 加粗；右上角关闭按钮（RinUI dismiss 图标 size 20）
-// ├ 左侧竖向选项卡 x=28 宽 180：每项 36 高、圆角 8、行距 5，图标 x=12（size 19，垂直居中）+ 文字 x=40（13px）；
-// │   选中项有 15% 底色，左侧 3×16 圆角胶囊指示条（亮=黑 / 暗=白）与选项卡左边缘对齐
-// └ 右侧内容卡片 x=228 / y=61（贴右、贴底，**左上 / 右下圆角 16、右上 / 左下直角**；
-//     亮=白 98% + #e6e6e6 2px、暗=白 4% + 黑 4% 1px）
-//     两个小节标题（15px 加粗）+ 4 列网格：格子 152 宽（缩略图**固定 128×80**、内缩 12、圆角 4 + 13px 标题）
-//     当前页：格子 15% 底色 + 缩略图 2px 黑/白描边 + 标题加粗；历史页面标题 = 修改时间
-//     滚动条用 RinUI 默认 ScrollBar，且**贴显示区最右**（右内边距改由内容列让出）
-//
-// 尺寸/资源：由 DataManagerOverlay 创建，而 Overlay 又只在打开时由 Loader 加载 →
-// 关闭即销毁（缩略图 Image 用 cache:false，后端历史缩略图缓存由 closeDataManager 清空）。
+// 文件管理页（自绘），尺寸/配色对齐设计稿「文件管理页样式 light/dark.svg」。
+// 由 Overlay 经 Loader 按需加载、关闭即销毁；缩略图 cache:false，后端缓存由 closeDataManager 清空。
 Item {
     id: root
     objectName: "dataManagerPanel"
@@ -25,28 +14,27 @@ Item {
     signal pageActivated(int index)
     signal historyActivated(string file)
 
-    // ---------- 配色（按设计稿；亮 = 白板模式、暗 = 黑板模式）----------
     readonly property bool lightMode: lessonsBackend.mode === "whiteboard"
-    readonly property color fg: lightMode ? "#000000" : "#FFFFFF"    // 文字/图标/指示条/当前页描边
+    readonly property color fg: lightMode ? "#000000" : "#FFFFFF"
     readonly property color dimFg: lightMode ? "#99000000" : "#99FFFFFF"
     readonly property color panelColor: lightMode ? "#F2F2F2" : "#292929"
     readonly property color cardColor: lightMode ? "#FAFFFFFF" : "#0AFFFFFF"
     readonly property color cardBorderColor: lightMode ? "#E6E6E6" : "#0A000000"
-    readonly property int cardBorderWidth: 1        // 卡片描边固定 1px（只要上边/左边/左上圆角）
-    readonly property color pickColor: lightMode ? "#1A000000" : "#26F2F2F2"  // 选中项 / 当前页底色
+    readonly property int cardBorderWidth: 1        // 固定 1px
+    readonly property color pickColor: lightMode ? "#1A000000" : "#26F2F2F2"
     readonly property color hoverColor: lightMode ? "#0D000000" : "#1AFFFFFF"
 
-    // ---------- 尺寸（设计稿 927.5×680.5 画布换算；**全部取整数**）----------
-    readonly property int cardY: 61                // 内容卡片 y（= 标题栏高度）；cardX 见下方几何（居中）
+    // 尺寸（设计稿换算，全部取整数）
+    readonly property int cardY: 61                // 61 = 标题栏高
     readonly property int cardRadius: 16
-    readonly property int cardPadX: 32             // 卡片内左右内边距（4 列刚好 = 152 宽格子）
-    readonly property int cardPadTop: 26           // 卡片内顶边到第一个小节标题
+    readonly property int cardPadX: 32             // 4 列刚好排满 152 格
+    readonly property int cardPadTop: 26
     readonly property int cardPadBottom: 0
-    readonly property int blockGap: 10             // 内容列统一间距
-    readonly property int sectionGap: 10           // 两段之间额外间距（10 + 10 + 10 = 30）
+    readonly property int blockGap: 10
+    readonly property int sectionGap: 10           // 两段间共留 30
     readonly property int sectionTitleH: 20
-    readonly property int tileGap: 9               // 格子横向间距
-    readonly property int tileRowGap: 10           // 格子纵向间距
+    readonly property int tileGap: 9
+    readonly property int tileRowGap: 10
     readonly property int columns: 4
     readonly property int sidebarX: 28
     readonly property int sidebarY: 70
@@ -54,28 +42,27 @@ Item {
     readonly property int tabItemH: 36
     readonly property int tabItemGap: 5
     readonly property int tabRadius: 8
-    readonly property int tabIconX: 12             // 图标在选项卡内的 x
+    readonly property int tabIconX: 12
     readonly property int tabIconSize: 20
-    // 「最近打开」用的 history 图标：墨迹比其它图标小 2px、且偏高 1px（上游字体问题）→ 单图标微调
+    // history 图标上游字体偏移，单图标微调
     readonly property int tabIconSizeRecent: root.tabIconSize + 2
     readonly property int tabIconDyRecent: 0
     readonly property int tabIconDxRecent: -1
-    readonly property int tabTextX: 41             // 文字在选项卡内的 x
+    readonly property int tabTextX: 41
     readonly property int tabPillW: 3
     readonly property int tabPillH: 16
-    readonly property int tabPillRadius: 2         // ≥ 宽/2 → Qt 自动夹成胶囊形
-    readonly property int tabSpringLeadMs: 250     // 指示条先行端时长（与图形菜单一致）
-    readonly property int tabSpringTrailMs: 220    // 指示条跟随端时长（更短 → 跟随延迟更低）
-    readonly property int tilePad: 12              // 缩略图在格子内的内缩（152-128=24 → 12）
+    readonly property int tabPillRadius: 2         // ≥ 宽/2 时 Qt 自动夹成胶囊
+    readonly property int tabSpringLeadMs: 250
+    readonly property int tabSpringTrailMs: 220
+    readonly property int tilePad: 12              // (152-128)/2
     readonly property int tileRadius: 8
     readonly property int thumbRadius: 4
-    readonly property int thumbLoadStepMs: 25   // 缩略图排队步长：名次 × 25ms = 启动延迟
-    readonly property int thumbWDesign: 128        // 缩略图固定设计稿尺寸
+    readonly property int thumbLoadStepMs: 25   // 名次 × 25ms = 启动延迟
+    readonly property int thumbWDesign: 128
     readonly property int thumbHDesign: 80
-    readonly property int tileWDesign: root.thumbWDesign + root.tilePad * 2     // 格子 152
-    readonly property real thumbAspect: 128 / 80   // 设计稿缩略图 128×80（仅比例）
+    readonly property int tileWDesign: root.thumbWDesign + root.tilePad * 2     // = 152
+    readonly property real thumbAspect: 128 / 80
 
-    // 当前选项卡：0=最近打开 1=保存 2=另存至 3=导出图片（后三项暂未实装）
     property int tab: 0
     readonly property var tabLabels: ["最近打开", "保存", "另存至", "导出图片"]
     readonly property var tabIcons: ["ic_fluent_history_20_regular",
@@ -83,32 +70,28 @@ Item {
                                      "ic_fluent_save_edit_20_regular",
                                      "ic_fluent_image_arrow_forward_20_regular"]
 
-    // 已打开的页面（存页码 index）与历史页面（存 {file, title}）
+    // 历史页面项 = {file, title, mtime}
     property var openPages: []
     property var historyPages: []
-    // 每次打开面板 +1 → 并入缩略图 URL，强制重新请求（同一 URL 会命中 QML 缓存）
+    // 并入缩略图 URL 破缓存：同一 URL 会命中 QML 图片缓存
     property int openTick: 0
 
-    // 面板尺寸：宽度**按内容定**（侧栏 + 左侧空白 + 刚包住 4 列的卡片），高度上限 660（视口随之减 60）
+    // 宽度按内容定；高度上限 660（视口随之减 60）
     width: Math.round(Math.max(360, Math.min((parent ? parent.width : 1000) * 0.86, root.fullPanelW)))
     height: Math.round(Math.max(280, Math.min((parent ? parent.height : 700) * 0.86, 660)))
 
-    // ---------- 几何（全部整数）----------
-    readonly property int sidebarEnd: root.sidebarX + root.sidebarW          // 侧栏右沿（208）
-    readonly property int sideGutter: 20      // 侧栏↔卡片、卡片↔面板右沿的空白（设计稿 228-208）
-    // 满尺寸卡片宽：4 列 152 格子 + 3 个间距 + 左右内边距 + 两侧描边
+    readonly property int sidebarEnd: root.sidebarX + root.sidebarW          // 208
+    readonly property int sideGutter: 20      // 设计稿 228-208
     readonly property int fullCardW: root.columns * root.tileWDesign
                                      + (root.columns - 1) * root.tileGap
                                      + root.cardPadX * 2 + root.cardBorderWidth * 2
-    // 满尺寸面板宽 = 侧栏 + 20（左侧留白）+ 卡片（**右侧不留空，卡片贴住面板右沿**）
+    // 卡片贴住面板右沿，右侧不留空
     readonly property int fullPanelW: root.sidebarEnd + root.sideGutter + root.fullCardW
-    readonly property int roomW: root.width - root.sidebarEnd                // 侧栏右侧可用宽
+    readonly property int roomW: root.width - root.sidebarEnd
     readonly property int cardH: root.height - root.cardY
     readonly property int cardX: root.sidebarEnd + root.sideGutter
-    // 卡片宽 = 满尺寸，窄窗口时按可用宽退化（左侧留 20、右侧贴到面板右沿）
     readonly property int cardW: Math.max(240,
                                     Math.min(root.fullCardW, root.roomW - root.sideGutter))
-    // 卡片内可用宽（扣掉左右内边距与两侧描边）→ 4 列平分，上限设计稿 152
     readonly property int availW: root.cardW - root.cardPadX * 2 - root.cardBorderWidth * 2
     readonly property int tileW: Math.max(60, Math.min(root.tileWDesign,
                                     Math.floor((root.availW - (columns - 1) * root.tileGap) / columns)))
@@ -117,8 +100,7 @@ Item {
     readonly property int contentW: root.columns * root.tileW + (root.columns - 1) * root.tileGap
     readonly property int scrollX: root.cardX + root.cardPadX + root.cardBorderWidth
     readonly property int scrollY: root.cardY + root.cardPadTop
-    // 滚动区向**右**铺到卡片内右沿（只留左侧内边距）→ RinUI 滚动条贴页面最右；
-    // 内容列宽仍是 4 列网格宽（右侧那 32px 内边距落在滚动区里、不再挤走滚动条）
+    // 滚动区右铺到卡片内右沿 → RinUI 滚动条贴最右，右侧内边距落在滚动区内
     readonly property int scrollW: root.cardW - root.cardPadX - root.cardBorderWidth * 2
     readonly property int scrollH: root.cardH - root.cardPadTop - root.cardPadBottom
 
@@ -133,9 +115,8 @@ Item {
         root.historyPages = (hp !== undefined && hp !== null) ? hp : []
     }
 
-    // ---------- 缩略图加载时序：按「修改时间更晚 → 更早」排队 ----------
-    // 两个分区排成一条优先级链（先已打开页面、再历史页面，段内各自按 mtime 倒序），
-    // 名次 × thumbLoadStepMs 就是该格子的启动延迟 → 越新的缩略图越先开始加载。
+    // 缩略图加载时序：已打开页在前、历史页在后，段内按 mtime 倒序排队；
+    // 名次 × thumbLoadStepMs = 启动延迟，越新的缩略图越先加载。
     property var openLoadOrder: []
     property var histLoadOrder: []
 
@@ -182,20 +163,18 @@ Item {
         function onHistoryChanged() { root.syncHistoryPages(); root.rebuildLoadOrder() }
     }
 
-    // ---------- 面板底 ----------
     Rectangle {
         id: panelBg
         anchors.fill: parent
         radius: root.cardRadius
         color: root.panelColor
     }
-    // 面板自身吞掉点击（否则会落到蒙层的"点外部关闭"上）；声明在内容之前 → 内容按钮仍在上层
+    // 吞掉点击避免落到蒙层关闭；必须声明在内容之前
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton
     }
 
-    // ---------- 标题栏 ----------
     QQ.Text {
         objectName: "dataManagerTitle"
         x: 29
@@ -206,7 +185,6 @@ Item {
         font.pixelSize: 20
         font.bold: true
     }
-    // 右上角关闭按钮（RinUI 图标）
     Item {
         id: closeBtn
         objectName: "dataManagerCloseBtn"
@@ -235,8 +213,6 @@ Item {
         }
     }
 
-    // ---------- 左侧竖向选项卡 ----------
-    // 每项 = 左图标 + 右文字；选中项有 15% 圆角底色，其左边缘有 3×16 圆角胶囊指示条。
     component DmTab: Item {
         id: tabItem
         objectName: "dataManagerTab_" + tabItem.label
@@ -244,13 +220,12 @@ Item {
         property string icon: ""
         property int index: 0
         property bool active: false
-        property int iconSize: root.tabIconSize   // 默认尺寸；个别图标可单独微调
-        property int iconDy: 0                    // 图标垂直微调（正值向下）
-        property int iconDx: 0                    // 图标水平微调（负值向左）
+        property int iconSize: root.tabIconSize
+        property int iconDy: 0
+        property int iconDx: 0
         width: root.sidebarW
         height: root.tabItemH
 
-        // 选中 / 悬停底色
         Rectangle {
             anchors.fill: parent
             radius: root.tabRadius
@@ -296,7 +271,7 @@ Item {
         y: root.sidebarY
         width: root.sidebarW
         height: root.tabItemH * 4 + root.tabItemGap * 3
-        // 首次创建时（字体度量还没稳定）不播指示条动画
+        // 字体度量未稳定前不播指示条动画
         property bool animReady: false
         Component.onCompleted: animReady = true
 
@@ -312,18 +287,11 @@ Item {
             DmTab { id: tabSave; label: "保存"; icon: root.tabIcons[1]; index: 1; active: root.tab === 1 }
             DmTab { id: tabSaveAs; label: "另存至"; icon: root.tabIcons[2]; index: 2; active: root.tab === 2 }
             DmTab { id: tabExportBtn; label: "导出图片"; icon: root.tabIcons[3]; index: 3; active: root.tab === 3 }
-            // 四个选项卡的目标（按 index 取，供指示条定位）
             readonly property var tabs: [tabRecent, tabSave, tabSaveAs, tabExportBtn]
         }
 
-        // 选中指示条：3×16 圆角胶囊，左侧与选项卡（轮廓）左边缘对齐、垂直居中。
-        // **与图形菜单上方选项卡指示条同一款弹簧动画**（两端各自跑）：
-        //  · 先行端：OutCubic（起步干脆、很快到位）
-        //  · 跟随端：InOutQuad（起步慢被拽 → 中段快 → 稳稳落点）
-        //   跟随端时长比先行端短 → **跟得紧一点、拖尾不会太久**（用户要求“跟随延迟低一点”）。
-        // 向下切时**下端先冲出去、上端被拽着走** → 指示条先被拉长再收回 16；向上切则上端先行。
-        // 注意：**不能用 Behavior + 按方向绑定 easing** —— 实测参数绑定只在首次求值，
-        // 反向切换会沿用上一次的角色；所以用 4 个显式 NumberAnimation，由 applySpring() 按方向挑。
+        // 弹簧指示条与图形菜单同款：向下切下端先行、向上切上端先行。
+        // 不能用 Behavior + 按方向绑定 easing（绑定只求值一次，反向会沿用旧角色）→ 4 个显式 NumberAnimation。
         Rectangle {
             id: tabIndicator
             objectName: "dataManagerTabIndicator"
@@ -368,13 +336,12 @@ Item {
                 aBottomLead.stop()
                 aBottomTrail.stop()
             }
-            // 直接落到目标（初始化 / 未勾 animReady 时用，不播动画）
+            // 初始化/未就绪时直接落位，不播动画
             function snapToTarget() {
                 stopSpring()
                 topEdge = targetTop
                 bottomEdge = targetBottom
             }
-            // 弹簧过渡：向下（新选项卡序号更大）下端先行；向上则上端先行
             function applySpring(fromTab, toTab) {
                 stopSpring()
                 var t = tabColumn.tabs[Math.max(0, Math.min(root.tabLabels.length - 1, toTab))]
@@ -384,10 +351,10 @@ Item {
                 var tb = tl + root.tabPillH
                 var t0 = topEdge
                 var b0 = bottomEdge
-                if (toTab > fromTab) {          // 向下：下端先冲出去，上端被拽过去
+                if (toTab > fromTab) {
                     aBottomLead.from = b0; aBottomLead.to = tb; aBottomLead.start()
                     aTopTrail.from = t0; aTopTrail.to = tl; aTopTrail.start()
-                } else if (toTab < fromTab) {   // 向上：上端先冲出去，下端被拽过去
+                } else if (toTab < fromTab) {
                     aTopLead.from = t0; aTopLead.to = tl; aTopLead.start()
                     aBottomTrail.from = b0; aBottomTrail.to = tb; aBottomTrail.start()
                 } else {
@@ -396,7 +363,6 @@ Item {
             }
 
             Component.onCompleted: snapToTarget()
-            // 目标选项卡变了 → 按"从上一个选项卡到新选项卡"的方向播弹簧
             property int lastTab: 0
             onTargetChanged: {
                 if (sidebar.animReady)
@@ -408,10 +374,8 @@ Item {
         }
     }
 
-    // ---------- 右侧内容卡片 ----------
-    // 按设计稿的卡片路径：**只有左上 / 右下是圆角**，右上 / 左下为直角。
-    // Rectangle 不支持逐角圆角 → 用 Shape 描出路径（RinUI 自身也依赖 QtQuick.Shapes）。
-    // 描边只有 **1px**，且**只画上边 + 左边 + 左上圆角**：右侧/下侧与面板边缘重合，不需要描边。
+    // Rectangle 不支持逐角圆角 → 用 Shape；卡片只有左上/右下圆角。
+    // 描边只画上边+左边+左上圆角：右侧/下侧与面板边缘重合。
     Shape {
         id: card
         objectName: "dataManagerCard"
@@ -423,7 +387,6 @@ Item {
 
         readonly property int rad: root.cardRadius
 
-        // 卡片底（填充）：左上 / 右下圆角，右上 / 左下直角
         ShapePath {
             fillColor: root.cardColor
             strokeColor: "transparent"
@@ -431,27 +394,27 @@ Item {
 
             startX: card.rad
             startY: 0
-            PathLine { x: card.width; y: 0 }                              // 右上：直角
+            PathLine { x: card.width; y: 0 }
             PathLine { x: card.width; y: card.height - card.rad }
             PathArc {
                 x: card.width - card.rad
                 y: card.height
                 radiusX: card.rad
                 radiusY: card.rad
-                direction: PathArc.Clockwise                           // 右下：圆角
+                direction: PathArc.Clockwise
             }
-            PathLine { x: 0; y: card.height }                              // 左下：直角
+            PathLine { x: 0; y: card.height }
             PathLine { x: 0; y: card.rad }
             PathArc {
                 x: card.rad
                 y: 0
                 radiusX: card.rad
                 radiusY: card.rad
-                direction: PathArc.Clockwise                           // 左上：圆角
+                direction: PathArc.Clockwise
             }
         }
 
-        // 描边（开放路径）：上边 → 左上圆角 → 左边，路径内缩 0.5px 让 1px 线完整落在卡片内
+        // 开放路径内缩 0.5px，让 1px 描边完整落在卡片内
         ShapePath {
             fillColor: "transparent"
             strokeColor: root.cardBorderColor
@@ -467,13 +430,12 @@ Item {
                 y: card.rad
                 radiusX: card.rad - 0.5
                 radiusY: card.rad - 0.5
-                direction: PathArc.Counterclockwise                    // 左上圆角
+                direction: PathArc.Counterclockwise
             }
             PathLine { x: 0.5; y: card.height }
         }
     }
 
-    // ---------- 分区标题 ----------
     component SectionTitle: QQ.Text {
         width: parent ? parent.width : 0
         height: root.sectionTitleH
@@ -484,7 +446,6 @@ Item {
         verticalAlignment: QQ.Text.AlignVCenter
     }
 
-    // ---------- 「最近打开」内容（滚动条用 RinUI 默认 ScrollBar）----------
     Flickable {
         id: flick
         objectName: "dataManagerScroll"
@@ -526,7 +487,6 @@ Item {
                         thumbW: root.thumbW
                         thumbH: root.thumbH
                         pad: root.tilePad
-                        // 按「修改时间更晚 → 更早」排队加载
                         loadDelay: root.loadDelayFor(false, index)
                         title: String(modelData + 1)
                         current: modelData === whiteboardBackend.currentPage
@@ -538,7 +498,7 @@ Item {
                 }
             }
 
-            Item { width: 1; height: root.sectionGap }   // 分区之间的间隔（10 + 19 + 10 = 39，对齐设计稿）
+            Item { width: 1; height: root.sectionGap }   // 设计稿 39
 
             SectionTitle {
                 objectName: "dataManagerHistoryTitle"
@@ -571,7 +531,6 @@ Item {
                         thumbW: root.thumbW
                         thumbH: root.thumbH
                         pad: root.tilePad
-                        // 按「修改时间更晚 → 更早」排队加载（接在已打开页面之后）
                         loadDelay: root.loadDelayFor(true, index)
                         title: String(modelData.title || "")
                         source: "image://whiteboard/hist?file=" + modelData.file
@@ -585,7 +544,7 @@ Item {
         }
     }
 
-    // ---------- 其他选项卡（保存 / 另存至 / 导出图片）暂未实装：空页占位 ----------
+    // 其余选项卡暂未实装：空页占位
     QQ.Text {
         objectName: "dataManagerPlaceholder"
         visible: root.tab !== 0

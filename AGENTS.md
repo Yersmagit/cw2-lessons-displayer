@@ -1,4 +1,4 @@
-﻿# AGENTS.md
+# AGENTS.md
 
 > 本仓库（`cw2-lessons-displayer`：Class Widgets 2 插件「LessonBoard 课程灵动条 & 手写板」）里
 > AI Agent 的**唯一入口文档**。任务开始先读；仓库事实有变化时**必须**同步更新本文件。
@@ -18,7 +18,10 @@
   设置页回车/点空白失焦保存（`qml/SettingsDialog.qml`）、笔迹曲线圆润度与折返针尖修复、
   圈选虚线平滑、笔/橡皮多指触控（`main.py` + `qml/SpecialModeWindow.qml` +
    `qml/specialmode/SelectionOverlay.qml`）、速度→粗细映射标定、设置页强调色跟随主程序
-   （`main.py` 的 `_inject_rin_theme_manager` / `themeAccent` + `qml/SettingsDialog.qml` 的 Binding），
+   （`main.py` 的 `_inject_rin_theme_manager` / `themeAccent` + `qml/SettingsDialog.qml` 的 Binding）、
+   胶囊条右缘内收 10px（`main.py` 的 `UI_RIGHT_INSET`）+ 双描边照搬主程序默认主题
+   （新增 `qml/CapsuleBorder.qml`，`qml/LessonsDisplay.qml` 使用）、
+   **全仓注释精简**（`main.py` + `qml/**`，代码零变化，见 §11），
    以及账本/文档自身——`git status` 应见这些项；
   改动由仓库作者自行提交，Agent 不执行 commit/push/tag。
   `docs/CHANGELOG-unreleased.md` 是「`v1.1.0-alpha` → 现在」全部未发布改动的可读摘要。
@@ -29,6 +32,7 @@
 |---|---|---|
 | `main.py` | 后端全部逻辑（`WhiteboardBackend` / `LessonsBackend` / `StrokeStore` / `WhiteboardImageProvider`） | 单文件巨型文件，改前先 grep 定位 |
 | `qml/LessonsDisplay.qml` | 灵动条主界面 | 用 `lessonsBackend.scaleFactor` 缩放 |
+| `qml/CapsuleBorder.qml` | 胶囊双描边组件（外 1px 灰渐变 + 内 1px 对角亮渐变） | 样式照搬主程序默认主题 `Widget.qml`；改样式两边一起对 |
 | `qml/SpecialModeWindow.qml` | 手写板窗口/画布/弹层调度 | 手写板所有弹层都挂这里 |
 | `qml/specialmode/` | 手写板部件（工具栏、各类菜单、选中态、提示、预览） | 尺寸固定 px，不乘 scaleFactor |
 | `qml/specialmode/datamanager/` | 文件管理页（`DataManagerOverlay` → `DataManagerPanel` → `PageTile`） | Loader 按需加载，关闭即销毁 |
@@ -122,6 +126,16 @@
    RadioButton / ComboBox / 输入框聚焦边框都吃 `Utils.primaryColor`）。
    后端 `LessonsBackend.themeAccent` 由 1s 轮询 `RinConfig["theme_color"]` 推送（主程序设置页
    改色只写配置、不发信号）。断言 `_verify_shapes.py` [39] / `_verify_shapes_qml.py` [S3]。
+11. **胶囊条尺寸/描边**：
+   - 宽度 = 主程序小组件总宽 − `UI_RIGHT_INSET`（`main.py`，10px），**x 仍按总宽算** →
+     右缘左移 10px、左缘绝对位置不变（`uiWidth` 是派生值，`_ui_width` 保留主程序总宽）。
+   - 描边走 `qml/CapsuleBorder.qml`（外 1px 竖直灰渐变 `#8d8d8d@0.75→#272727@0.40` +
+     内 1px 对角 `borderBaseColor→透明→borderBaseColor`、不透明度 ×1.2），与主程序默认主题
+     `ClassWidgets/Theme/components/Widget.qml` 一致；`borderWidth = 1 * scaleFactor`。
+     断言 `_verify_shapes.py` [40] / `_verify_shapes_qml.py` [S4]。
+   ⚠️ 描边里任何 `anchors.margins` / `radius` 若算出 **NaN**（测试桩没给 `scaleFactor` /
+     `widgetRadius` / `bgOpacity` 时就会），Qt Quick 布局会**死循环**（CPU 100%、窗口 show 后卡住）
+     —— `_verify_shapes_qml.py` 的 `LessonsStub` 必须提供这三个真实值。
 
 ## 5. 后端约定（`main.py`）
 
@@ -240,3 +254,9 @@
 - [ ] 仓库事实有变化 → 更新 `AGENTS.md` 和/或 `.github/agents/memory/*`
 - [ ] 在 `docs/CHANGELOG-unreleased.md` 追加本轮条目
 - [ ] **不提交 git**
+
+## 11. 注释约定（2026-12-06 起）
+
+- 只写“为什么/约束/坑”，不写“做了什么”；docstring 优先单行，复杂函数 ≤3 行。
+- 不保留“用户要求/原来/实测/曾尝试”等历史叙事；防踩坑警告压成一句“勿改：…”。
+- 改注释必须代码零变化：Python 去 docstring 后 AST 一致、QML 剔注释后逐行一致，再跑六套回归。

@@ -1,4 +1,4 @@
-﻿# Task State
+# Task State
 
 > **本文件是 Agent 工作流的一部分，不是可选的草稿**：
 > 任务开始（定契约前）由主 Agent 填「基本信息 / 接口契约 / 文件所有权 / 验收命令」；
@@ -8,13 +8,11 @@
 > 字段说明与仓库约定见 `AGENTS.md`；前端 token 见 `.github/agents/memory/design-system.md`。
 
 ## 基本信息
-- 任务类型: `bugfix`（主程序更新后插件设置页部分控件主题色不跟随主程序）
-- 风险等级: **medium**（`main.py` 新增一个 `@Property` / 一个 `Signal` + 两个引擎的上下文注入；
-  `qml/SettingsDialog.qml` 加一个 `Binding`；不动笔迹/存储/图形）
-- 目标: 设置对话框里的 Switch / RadioButton / ComboBox / 输入框聚焦边框等**强调色**控件不再
-  停在 RinUI 内置的 `#00CBD0`，而是跟随主程序（`RinConfig["theme_color"]`），并能在主程序改色后
-  无需重启就跟随。
-- 上一轮（速度→粗细标定）见「变更记录」2026-12-05 第一条。
+- 任务类型: `refactor`（精简注释，不改代码）
+- 风险等级: **low**（只改 `main.py` / `qml/**` 的注释与 docstring；代码 token、字符串、日志、缩进零变化）
+- 目标: 删冗余/复述/历史叙事注释，压缩长 docstring，保留接口契约、不变量与坑位提示。
+- 范围: `main.py` + `qml/**`（不含 `_dev/`、Agent 文档/账本）。
+- 上一轮（胶囊条内收与双描边）见「变更记录」2026-12-06 第二条。
 
 
 **风险等级判定（本仓库口径）**
@@ -24,23 +22,15 @@
   文件管理页这类会读写用户数据的模块。
 
 ## 接口契约
-- 新增 `LessonsBackend.themeAccent`（`@Property(str, notify=themeAccentChanged)`）与
-  `themeAccentChanged` 信号；`set_theme_accent(color)` 仅 Python 侧调用（改值才发信号）。
-- 新增模块级 `_rin_theme_color()`（读 `RinConfig["theme_color"]`，未 init 时回退
-  `DEFAULT_CONFIG["theme_color"]`）与 `_inject_rin_theme_manager(engine)`
-  （`setContextProperty("ThemeManager", RinThemeManager())`）。
-- QML：`qml/SettingsDialog.qml` 新增
-  `Binding{ target: Utils; property:"primaryColor"; value: lessonsBackend.themeAccent;
-  when: lessonsBackend.themeAccent !== "" }`。
-- **不变**：深浅色（`isDarkTheme` / `Theme.currentTheme`）逻辑、笔迹/存储/图形接口全部不动。
+- **无接口变化**：不新增/删除 `@Slot`、`@Property`、信号、QML 属性或文件。
+- 判定标准：Python 去 docstring 后 AST 完全一致；QML 剔除注释后逐行一致。
 
 ## 文件所有权
 | 文件/目录 | 主责Agent | 状态 |
 |---|---|---|
-| `main.py`（`_rin_theme_color` / `_inject_rin_theme_manager` / `themeAccent` / 轮询 + 两处引擎注入） | Orchestrator | 完成 |
-| `qml/SettingsDialog.qml`（强调色 Binding） | Orchestrator | 完成 |
-| `_dev/_verify_shapes.py`（[39] 4 条）、`_dev/_verify_shapes_qml.py`（[S3] 3 条 + `LessonsStub.themeAccent`） | Orchestrator | 完成 |
-| `AGENTS.md` / `.github/agents/memory/index.md` / `docs/CHANGELOG-unreleased.md` / `TASK_STATE.md` | Orchestrator | 完成 |
+| `main.py`（按 4 段拆分后并行精简，拼回并校验 AST） | Orchestrator + main-a/b/c/d | 完成 |
+| `qml/**`（5 组并行精简，逐文件校验） | Orchestrator + qml-1..5 | 完成 |
+| `TASK_STATE.md` / `docs/CHANGELOG-unreleased.md` | Orchestrator | 完成 |
 
 
 > 约定：同一文件同一时间只能有一个写者；Reviewer/Explorer 永远只读。
@@ -83,34 +73,34 @@
   本轮改动在其上、**尚未提交**
 
 ## 测试结果
-- 命令: `python -m py_compile main.py` + 六套 `_dev/_verify_*.py` + `_dev/_render_menu.py`
-- 结果: compile=0；六套全部「FAILED: 无 —— 全部通过」；render 差异采样点全 0
-  （仅已知基线例外 `circle 1.049` / `hyp 1.011`）。
-- 本轮新增断言（全部 PASS）:
-  - `_verify_shapes.py` **[39] 4 条**：`themeAccent` 初值 = `RinConfig["theme_color"]`（未 init 回退
-    `#605ed2`）、改色发 `themeAccentChanged`、同色不重复发信号、自建引擎已注入 `ThemeManager`。
-  - `_verify_shapes_qml.py` **[S3] 3 条**：对话框加载后 `Utils.primaryColor = #4099b2`（≠ RinUI 内置
-    `#00CBD0`）、后端改色 → 跟随为 `#c0392b`、强调色置空 → Binding `when` 失效恢复 `#00cbd0`。
-- 对照实验（离屏探针，未入库）: 同一 QML 片段无 `ThemeManager` 时 `Utils.primaryColor=#00CBD0`，
-  注入后为 `RinConfig["theme_color"]` → 证明根因。
+- 命令: `python -m py_compile main.py` + 六套 `_dev/_verify_*.py` + 注释等价校验
+- 结果: compile=0；六套断言全部「FAILED: 无 —— 全部通过」；`_comment_only_check.py` PASS。
+- 注释等价校验（`_dev/_comment_only_check.py`，基线存于 `_dev/_comment_baseline/`）：
+  - Python：去 docstring 后 AST 与改前完全一致（代码/字符串/日志零变化）；
+  - QML：剔除 `//`、`/* */` 后逐行一致（31 个文件全部 PASS）。
+- 注释量：`main.py` 1390 → 540 行（-61%），文件 13052 → 11081 行；QML 1151 → 362 行（-69%）。
+- 像素一致性：`_render_menu.py` 本轮跑出的 112 张 PNG 与基线 MD5 全部一致。
+- 已知基线问题（本轮改动前即存在，非回归）：
+  - `_verify_shapes.py` 断言全 PASS，但解释器退出时 `QThread: Destroyed while thread is still running`
+    → 退出码 `0xC0000409`；用基线 `main.py` 复跑同样复现。
+  - `_render_menu.py` 在“整窗截图”阶段陷入 `LessonsDisplay.qml:74` 的 QML polish 死循环；
+    用基线 `main.py` + 基线 QML 复跑同样卡住。菜单小图阶段（112 张）正常完成。
+  - `_verify_shapes_qml.py` 在 9 路并发时出现 4 条动画时序断言抖动，单独重跑全 PASS。
 - 时间: 2026-12-06
-- 历史轮次断言仍全部通过（累计：`_verify_shapes.py` [32]~[39]、`_verify_shapes_qml.py` [4b]~[4d]/[S1]~[S3] 等）。
-- 注：`_verify_shapes_qml.py` 里「加载完成后透明度 0 → 1 渐显」偶发失败（`end=0.97`，缩略图加载慢），
-  重跑即 PASS —— 与本轮改动无关的时序抖动。
 
 
 ## 截图路径（前端）
-- 本轮只加了一个 `Binding`（无布局/几何改动），不需要截图；
-  强调色生效由 `_verify_shapes_qml.py` [S3] 直接读 RinUI `Utils` 单例属性锁死。
+- 无（纯注释改动，不涉及视觉）；渲染产物 MD5 与基线一致。
 
 ## Reviewer 结论
-- 状态: **待审**（本轮由 Orchestrator 自测完毕，尚未派发 Reviewer）
-- 轮次: 0
-- 阻断项: 待填
-- 放行条件: 待填。自测已确认：六套回归全 PASS、render 差异全 0、[39]/[S3] 新断言全 PASS、
-  安装副本 main.py + qml/SettingsDialog.qml 的 MD5 与源一致。
+- 状态: 未派发（纯注释/docstring 改动，由 Orchestrator 用 AST + 去注释行比对自证）
+- 阻断项: 无
+- 放行条件: 六套回归断言全 PASS + 安装副本 32 个文件 MD5 一致（已满足）。
 
 ## 未决问题
+- `_dev/_render_menu.py` 的整窗截图阶段存在基线级的 QML polish 死循环（`LessonsDisplay.qml:74`），
+  需单独修测试桩/窗口截图流程；不影响本轮注释改动。
+- `_dev/_verify_shapes.py` 退出时的 QThread 析构崩溃是基线问题，需在测试收尾处显式停线程。
 - **稀疏快速笔迹的"折线感"（已排查，根因在输入侧）**：副本当前页每笔只有 3~19 个采样点
   （中位间距 47~177px、最长 388px）。采样点之间本来就是直线，任何重建都无法凭空补出弯曲；
   渲染忠实于 CR 曲线（顶点切线夹角 0.000°）。之所以这么稀，是**每来一个 move 就整条重画**
@@ -139,6 +129,25 @@
   下一版号（`1.1.1` 还是 `1.2.0`）待作者决定。
 
 ## 变更记录
+- 2026-12-06 · **全仓注释精简（代码零变化）**。`main.py` 注释 1390 → 540 行、文件 13052 → 11081 行；
+  `qml/**` 注释 1151 → 362 行（31 个文件）。删除复述代码、历史叙事（“用户要求/原来/实测/曾尝试”）、
+  ASCII 横幅、空 docstring 段落；保留接口契约、坐标/存储/撤销/多指/缓存等不变量与坑位（1~2 行）。
+  校验：Python 去 docstring 后 AST 与改前一致、QML 剔注释后逐行一致；六套回归断言全 PASS；
+  `_render_menu` 112 张 PNG 与基线 MD5 一致。安装副本 `main.py` + 31 个 QML 共 32 个文件 MD5 一致。
+  `main.py`（MD5 `0069538391B50A74E2F28D289412A94B`）。**未提交 git**。
+- 2026-12-06 · **胶囊条右缘内收 10px + 边框照搬新版主程序默认主题（双描边）**。
+  ① 尺寸：`main.py` 新增 `UI_RIGHT_INSET = 10`，`LessonsBackend.uiWidth` 改为
+  `max(_ui_width - 10, 1)` 的**派生值**——`_ui_width` 仍是主程序小组件总宽，`update_position`
+  的 x 仍按总宽算，于是**左缘绝对位置不变、右缘左移 10px**（三种锚点都成立，含 hide 状态的滑出位置）。
+  QML 侧（课程列表/按钮/遮罩/右键菜单锚点）全部读 `uiWidth`，自动跟着窄 10px。
+  ② 描边：新增 `qml/CapsuleBorder.qml`，样式照搬主程序默认主题
+  `ClassWidgets/Theme/components/Widget.qml` 的 `backgroundArea`——**外描边**贴外缘 1px、竖直灰渐变
+  （上 `#8d8d8d@0.75` → 下 `#272727@0.40`，深浅模式相同）；**内描边**距外缘 1px、对角渐变
+  （`borderBaseColor` → 透明 → `borderBaseColor`）、不透明度 ×1.2。两层都用「填色圆角矩形 +
+  LinearGradient + 只留边框的圆角矩形 OpacityMask」。`qml/LessonsDisplay.qml` 用它替掉原来的单层
+  1.5px 渐变边框，`borderWidth` 改为 `1 * scaleFactor`（与主程序 `BaseWidget.borderWidth = 1` 等值）。
+  断言：`_verify_shapes.py` **[40] 7 条**、`_verify_shapes_qml.py` **[S4] 5 条**。六套回归全通过。
+  `main.py` + `qml/LessonsDisplay.qml` + `qml/CapsuleBorder.qml` 已同步安装副本（MD5 一致）。**未提交 git**。
 - 2026-12-06 · **修「主程序更新后插件设置页部分控件主题色不跟随」**。现象：设置对话框里的
   Switch / RadioButton / ComboBox / 输入框聚焦边框仍是 RinUI 内置青色 `#00CBD0`，而主程序是
   `RinConfig["theme_color"]`（当前 `#4099b2`）。
