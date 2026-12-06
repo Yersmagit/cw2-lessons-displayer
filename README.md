@@ -52,6 +52,7 @@
 > 
 > 课程列表支持滚动。同时，插件也会自动把重要内容滚动到左侧。
 
+
 > [!IMPORTANT]
 > 
 > 未来，我们将在此小组件上展示更多内容。例如：明日课程、长通知、天气预警、集控相关信息等。
@@ -63,7 +64,7 @@
 
 - 在手写板模式，顶部只有关键课程信息被展示，界面干净。
   <div style="text-align: center;">
-  <img src="previews/ex_blackboard.png" alt="ex_blackboard" style="max-width:100%; max-height:960px; height:auto; border-radius: 16px;">
+  <img src="previews/ex_blackboard.png" alt="ex_blackboard" style="max-width:100%; height:auto;">
   </div>
   <hr style="border: none; margin: 5px 0;">
 
@@ -75,21 +76,23 @@
 
   底部还会展示手写板工具，你可以使用他们尽情绘制：
   <div style="text-align: center;">
-  <img src="previews/ex_handwriting_tools.png" alt="ex_handwriting_tools" style="max-width:100%; max-height:121.6px; height:auto; border-radius: 16px;">
+  <img src="previews/ex_handwriting_tools.png" alt="ex_handwriting_tools" style="max-width:100%; height:auto;">
   </div>
 
 > [!TIP]
 > 
 > 小组件右侧的黑板模式按钮可以在设置中切换为白板模式按钮。
 
+
 > [!IMPORTANT]
 > 
 > 如果您的设备不支持触控，或者您不希望使用手写板功能，你可以在设置页将“设备类型”设为“投影设备或其他”。切换后，手写板功能将替换为纯色熄屏模式。
 
 ### 设置页 / Settings
+
 - 插件提供设置页，这里有更多你想要的功能！
   <div style="text-align: center;">
-  <img src="previews/ex_settings.png" alt="ex_settings" style="max-width:100%; max-height:960px; height:auto; border-radius: 16px;">
+  <img src="previews/ex_settings.png" alt="ex_settings" style="max-width:100%; height:auto;">
   </div>
 
 > [!TIP]
@@ -104,6 +107,7 @@
 1. 下载插件包
 
 2. 在 Class Widgets 2 > "设置" > "插件"中导入下载好的插件包
+   *如果您是从 CW2 程序内的插件广场下载的，请跳过此步*
 
 3. 在 Class Widgets 2 > "设置" > "插件"中启用
 
