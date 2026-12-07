@@ -15,6 +15,10 @@ Window {
     // 特殊模式/浮层置顶；正常模式按图层策略
     flags: {
         var baseFlags = Qt.FramelessWindowHint | Qt.Tool;
+        // 悬停渐隐生效时主窗口整窗透明输入（按钮点击由 HoverInputWindow 承接）。
+        // 必须放在本绑定里：Python setFlag 后绑定重新求值会清掉不在返回值里的标志。
+        if (lessonsBackend.mode === "normal" && lessonsBackend.hoverFade)
+            baseFlags |= Qt.WindowTransparentForInput;
         if (lessonsBackend.mode !== "normal" || lessonsBackend.popupOpen) {
             return baseFlags | Qt.WindowStaysOnTopHint;
         }
@@ -68,7 +72,9 @@ Window {
             ? (root.normalMiniMode ? Math.round(lessonsBackend.uiWidth / 0.7) : lessonsBackend.uiWidth)
             : root.width - 8
         height: 54 * lessonsBackend.scaleFactor
-        opacity: lessonsBackend.uiOpacity * root.miniHideFactor
+        // 特殊模式恒不透明（贴边隐藏动画可能把 uiOpacity 置 0）；一般模式才跟随后端
+        opacity: lessonsBackend.mode === "normal"
+            ? lessonsBackend.uiOpacity * root.miniHideFactor : 1
         scale: root.miniScaleFactor
         // 缩放锚点：X 恒左缘；Y 依停靠边贴合
         transformOrigin: {

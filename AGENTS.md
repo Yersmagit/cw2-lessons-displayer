@@ -12,18 +12,14 @@
 - 组成：**后端一个文件** `main.py`（PySide6 + QML 桥接、手写笔迹存储与烘焙）+ **前端** `qml/`。
 - 能力：课程表灵动条（`LessonsDisplay.qml`）、全屏手写板（特殊模式：白板/黑板、笔/橡皮/选择/直线/形状/坐标系、多页、文件管理）。
 - 版本：`cwplugin.json.version` 与 `pyproject.toml [project].version` **两处必须一致**。
-- 当前基线：tag `v1.1.0-alpha`（提交 `93a6620`）→ `f7ffc6d`（2026-10-28）→ `dfd176a`（2026-10-31
-  「fix: 调整屏幕分辨率时画板适应屏幕」，已推送）→ **`31ddd4e`**（2026-10-31「feat: 设置页新增撤销栈步数上限」，
-  含坐标系/精度/UI 尺寸解耦/撤销上限；**尚未 push**）。`31ddd4e` 之后有一批**尚未提交**的工作区改动：
-  设置页回车/点空白失焦保存（`qml/SettingsDialog.qml`）、笔迹曲线圆润度与折返针尖修复、
-  圈选虚线平滑、笔/橡皮多指触控（`main.py` + `qml/SpecialModeWindow.qml` +
-   `qml/specialmode/SelectionOverlay.qml`）、速度→粗细映射标定、设置页强调色跟随主程序
-   （`main.py` 的 `_inject_rin_theme_manager` / `themeAccent` + `qml/SettingsDialog.qml` 的 Binding）、
-   胶囊条右缘内收 10px（`main.py` 的 `UI_RIGHT_INSET`）+ 双描边照搬主程序默认主题
-   （新增 `qml/CapsuleBorder.qml`，`qml/LessonsDisplay.qml` 使用）、
-   **全仓注释精简**（`main.py` + `qml/**`，代码零变化，见 §11），
-   以及账本/文档自身——`git status` 应见这些项；
-  改动由仓库作者自行提交，Agent 不执行 commit/push/tag。
+- 当前基线：**tag `v1.1.0`（2026-12-06 发布，提交 `6bf6fe5`）**；其后作者有若干 README/文档提交。
+  当前工作区（未提交）是本轮的 5 项 bugfix：投影设备禁用「最大撤销步数」
+  （`qml/settings/SpecialModeSettingsPage.qml`）、置底→置顶切换持久化
+  （`main.py` 的 `_apply_layer_flags`/`_sync_window_layer`）、贴边隐藏动画中切特殊模式后胶囊永久隐藏、
+  快速贴边显隐后悬停渐隐失效/透明输入标志被 QML flags 重算清掉、快速反复显隐留下全透明可点残留
+  （`LessonsBackend.edgeHiding` + `main.py` 显隐/悬停状态机 + `qml/LessonsDisplay.qml` +
+  `qml/FullScreenWindow.qml`），以及账本/文档自身——`git status` 应见这些项；
+  改动由仓库作者自行提交，Agent 不执行 commit/push/tag（用户明确要求发版时除外，见 §9）。
   `docs/CHANGELOG-unreleased.md` 是「`v1.1.0-alpha` → 现在」全部未发布改动的可读摘要。
 
 ## 2. 目录职责

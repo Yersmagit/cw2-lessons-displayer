@@ -8255,6 +8255,7 @@ class LessonsBackend(QObject):
     bgOpacityChanged = Signal()
     scaleFactorChanged = Signal()
     switchingChanged = Signal()
+    edgeHidingChanged = Signal()   # 贴边隐藏动画进行中：QML 暂时禁用按钮点击
     popupOpenChanged = Signal()
     layerChanged = Signal()
     countdownStyleChanged = Signal()
@@ -8298,6 +8299,7 @@ class LessonsBackend(QObject):
         self._prev_auto_close_status = None   # 上次 current_status（检测下课转换）
 
         self._switching = False
+        self._edge_hiding = False
 
         self._mask_hide_refs = 0
 
@@ -9032,12 +9034,15 @@ class LessonsBackend(QObject):
 
     @Slot()
     def releaseTopmost(self):
-        """释放置顶占用；计数归零且正常模式时移除。"""
+        """释放置顶占用；计数归零后恢复图层策略（弹窗期间变化的图层在此时补应用）。"""
         try:
             self.plugin._topmost_refs = max(0, self.plugin._topmost_refs - 1)
             if self.plugin._topmost_refs == 0:
                 self._set_popup_open(False)
                 self.plugin._apply_topmost_all(False)
+                if self.mode == "normal":
+                    self.plugin._layer_apply_pending = False
+                    self.plugin._apply_layer_flags()
         except Exception as e:
             plugin_logger.debug(f"恢复窗口层级失败: {e}")
 
@@ -9224,6 +9229,17 @@ class LessonsBackend(QObject):
     def switching(self):
         return self._switching
 
+    def set_edge_hiding(self, value):
+        """贴边隐藏动画进行中（滑出到窗口真正 hide 之间）：QML 据此禁点按钮，避免动画中被切换模式。"""
+        value = bool(value)
+        if value != self._edge_hiding:
+            self._edge_hiding = value
+            self.edgeHidingChanged.emit()
+
+    @Property(bool, notify=edgeHidingChanged)
+    def edgeHiding(self):
+        return self._edge_hiding
+
 
 class SettingsBackend(QObject):
     """插件设置后端：默认值写死在 DEFAULT_SETTINGS，settings.json 按需生成。
@@ -9390,6 +9406,11 @@ class Plugin(CW2Plugin):
         self._log_handler_id = None
         # 浮层置顶引用计数：>0 时所有插件窗口置顶
         self._topmost_refs = 0
+        # 浮层期间图层状态变化 → 释放置顶占用后补应用一次
+        self._layer_apply_pending = False
+        # 最近一次由 Python 应用成功的图层状态（用于检测“置底→置顶”的 Windows z-order 坑）
+        self._layer_applied_top = False
+        self._layer_applied_bottom = False
 
         self._ui_fade_timeout_timer = None
         self._ui_fade_in_started = False
@@ -9525,6 +9546,8 @@ class Plugin(CW2Plugin):
         self.backend.miniModeChanged.connect(self._update_mask)
         self.backend.miniModeChanged.connect(self._sync_mini_auto_hide)
         self.backend.miniModeChanged.connect(self._sync_hover_fade)
+        # 悬停渐隐开关变化立即重配输入层/轮询（不依赖 configChanged 的处理顺序）
+        self.backend.hoverFadeChanged.connect(self._sync_hover_fade)
 
         self.settings_backend = SettingsBackend(self)
         self.settings_backend.settingsChanged.connect(self._on_plugin_settings_changed)
@@ -9605,8 +9628,22 @@ class Plugin(CW2Plugin):
             self.backend._update_widget_radius()
             self.backend._update_layer_state()
 
+    def _start_edge_hide_timer(self):
+        """滑出动画期间禁止按钮点击，500ms 后真正 hide（避免动画中切模式导致状态错乱）。"""
+        if self.backend:
+            self.backend.set_edge_hiding(True)
+        try:
+            if self._hide_window_timer:
+                self._hide_window_timer.stop()
+            self._hide_window_timer = QTimer()
+            self._hide_window_timer.setSingleShot(True)
+            self._hide_window_timer.timeout.connect(self._do_edge_hide)
+            self._hide_window_timer.start(500)
+        except Exception:
+            self._do_edge_hide()
+
     def _sync_hide_visibility(self):
-        """贴边隐藏时真正 hide 主窗口，解除时恢复（新版主程序 opacity=0 仍驻留屏幕）。"""
+        """贴边隐藏时真正 hide 主窗口，解除时恢复；状态始终与主程序 hide.state 对齐。"""
         if not self.window or not self.backend or not self._configs:
             return
         if self.backend.mode != "normal":
@@ -9618,26 +9655,36 @@ class Plugin(CW2Plugin):
             return
         try:
             if hide:
-                if self.window.isVisible() and not self._edge_hidden:
+                if self.backend and self.backend._opacity > 0.01:
+                    self.backend.set_ui_opacity(0)
+                if not self.window.isVisible():
+                    # 窗口已隐藏：状态对齐即可（无需再排隐藏）
                     self._edge_hidden = True
-                    # 等胶囊滑出再隐藏，避免恢复时闪陈旧帧
-                    try:
-                        if self._hide_window_timer:
-                            self._hide_window_timer.stop()
-                        self._hide_window_timer = QTimer()
-                        self._hide_window_timer.setSingleShot(True)
-                        self._hide_window_timer.timeout.connect(self._do_edge_hide)
-                        self._hide_window_timer.start(500)
-                    except Exception:
-                        self._do_edge_hide()
+                    self.backend.set_edge_hiding(False)
+                    return
+                if not self._edge_hidden:
+                    self._edge_hidden = True
+                    self._start_edge_hide_timer()
+                elif self._hide_window_timer is None:
+                    # 特殊模式退出等场景：已标记隐藏但窗口还在，重新排一次隐藏
+                    self._start_edge_hide_timer()
             else:
                 if self._hide_window_timer:
                     try:
                         self._hide_window_timer.stop()
+                        self._hide_window_timer.deleteLater()
                     except Exception:
                         pass
-                if self._edge_hidden and not self.window.isVisible():
-                    self._edge_hidden = False
+                    self._hide_window_timer = None
+                self._edge_hidden = False
+                self.backend.set_edge_hiding(False)
+                if self.window.isVisible():
+                    # 可见但透明度停在隐藏态（快速隐藏/显示残留）：按当前 hide.state 重算
+                    if self.backend._opacity <= 0.01:
+                        self.backend.update_position()
+                elif self.ui_item is not None and not self._mini_hidden:
+                    # 先重算位置/透明度再 show，避免亮出贴边隐藏时的屏外坐标或 opacity=0
+                    self.backend.update_position()
                     self.window.show()
                     self._enable_mask_and_update()
                     plugin_logger.debug("贴边隐藏解除：已恢复插件主窗口")
@@ -9646,10 +9693,30 @@ class Plugin(CW2Plugin):
             plugin_logger.debug(f"同步贴边隐藏窗口失败: {e}")
 
     def _do_edge_hide(self):
+        self._hide_window_timer = None
         try:
-            if self.window and self._edge_hidden and self.window.isVisible():
+            if not (self.window and self.backend):
+                return
+            if self.backend.mode != "normal":
+                # 动画期间切进特殊模式：保留主窗口（它垫在专用窗口下方），退出后再对齐
+                self.backend.set_edge_hiding(False)
+                self._sync_hover_fade()
+                return
+            # 以主程序当前 hide.state 为准（快速显隐可能让 _edge_hidden 标记短暂滞后）
+            hide_state = self._edge_hidden
+            try:
+                if self._configs:
+                    hide_state = bool(self._configs.interactions.hide.state)
+            except Exception:
+                pass
+            if hide_state and self.window.isVisible():
+                self._edge_hidden = True
+                self.backend.set_ui_opacity(0)
                 self.window.hide()
                 plugin_logger.debug("贴边隐藏：已隐藏插件主窗口（胶囊滑出后）")
+            elif not hide_state:
+                self._edge_hidden = False
+            self.backend.set_edge_hiding(False)
             self._sync_hover_fade()
         except Exception as e:
             plugin_logger.debug(f"延迟隐藏窗口失败: {e}")
@@ -9933,9 +10000,10 @@ class Plugin(CW2Plugin):
         try:
             if not self.window:
                 return False
-            if not self._hover_input_enabled_flag:
+            # 以窗口真实 flags 为准重设（QML flags 绑定重新求值可能把它清掉）
+            if not (self.window.flags() & Qt.WindowTransparentForInput):
                 self.window.setFlag(Qt.WindowTransparentForInput, True)
-                self._hover_input_enabled_flag = True
+            self._hover_input_enabled_flag = True
             if self._hover_input_engine is None:
                 if self._hover_input_backend is None:
                     self._hover_input_backend = _HoverInputBackend(self)
@@ -9964,10 +10032,9 @@ class Plugin(CW2Plugin):
 
     def _disable_hover_input(self):
         try:
-            if self._hover_input_enabled_flag:
-                if self.window:
-                    self.window.setFlag(Qt.WindowTransparentForInput, False)
-                self._hover_input_enabled_flag = False
+            if self.window and (self.window.flags() & Qt.WindowTransparentForInput):
+                self.window.setFlag(Qt.WindowTransparentForInput, False)
+            self._hover_input_enabled_flag = False
             if self._hover_input_window:
                 try:
                     self._hover_input_window.hide()
@@ -10016,6 +10083,9 @@ class Plugin(CW2Plugin):
         try:
             # mouse.button 是整数 1（Qt.LeftButton），勿与枚举比较
             if button != 1:
+                return
+            # 贴边隐藏动画进行中：不接受按钮事件（与 LessonsDisplay 的 enabled 门控一致）
+            if self.backend and self.backend.edgeHiding:
                 return
             win = self._hover_input_window
             if not (win and self.window and self.backend):
@@ -10100,13 +10170,15 @@ class Plugin(CW2Plugin):
             self._force_topmost()
             return
         try:
-            # 重算图层；非置顶每秒兜底应用
+            # 重算图层并每秒兜底应用（置顶也可能被系统/其它窗口顶掉，必须持续重申）
             self.backend._update_layer_state()
-            if not self.backend.layerTopmost:
-                self._apply_layer_flags()
+            self._apply_layer_flags()
         except Exception as e:
             plugin_logger.debug(f"同步窗口层级失败: {e}")
         self._check_mask_health()
+        # 贴边显隐/悬停渐隐每秒自愈：快速显隐残留的状态偏差最多 1s 内纠正
+        self._sync_hide_visibility()
+        self._sync_hover_fade()
 
     def _apply_layer_flags(self):
         """按图层策略设置 Qt flags + Win32 层级；Python 统一互斥，避免与 QML flags 冲突。"""
@@ -10115,22 +10187,39 @@ class Plugin(CW2Plugin):
         try:
             topmost = self.backend.layerTopmost
             bottommost = self.backend.layerBottommost
+            SWP_NOMOVE = 0x0002
+            SWP_NOSIZE = 0x0001
+            SWP_NOACTIVATE = 0x0010
 
             flags = self.window.flags()
-            new_flags = flags & ~(Qt.WindowStaysOnTopHint | Qt.WindowStaysOnBottomHint)
+            has_bottom = bool(flags & Qt.WindowStaysOnBottomHint)
+            base_flags = flags & ~(Qt.WindowStaysOnTopHint | Qt.WindowStaysOnBottomHint)
+            new_flags = base_flags
             if topmost:
                 new_flags |= Qt.WindowStaysOnTopHint
             elif bottommost:
                 new_flags |= Qt.WindowStaysOnBottomHint
-            if new_flags != flags:
+
+            # Qt/Windows 坑：置底窗口直接切置顶时底层 z-order 更新会覆盖 topmost
+            # （WS_EX_TOPMOST 实际不生效，重启插件才正常）。先清成普通窗口过渡一次再置顶；
+            # QML flags 绑定可能已抢先写入 top，所以用“上次应用状态”而不是当前 flags 判断。
+            from_bottom = has_bottom or getattr(self, "_layer_applied_bottom", False)
+            if topmost and from_bottom:
+                self.window.setFlags(base_flags)
+                if sys.platform == 'win32':
+                    hwnd = int(self.window.winId())
+                    ctypes.windll.user32.SetWindowPos(hwnd, -2, 0, 0, 0, 0,
+                                                      SWP_NOMOVE | SWP_NOSIZE)
+                self.window.setFlags(base_flags | Qt.WindowStaysOnTopHint)
+            elif new_flags != flags:
                 self.window.setFlags(new_flags)
+
+            self._layer_applied_top = bool(topmost)
+            self._layer_applied_bottom = bool(bottommost)
 
             if sys.platform != 'win32':
                 return
             hwnd = int(self.window.winId())
-            SWP_NOMOVE = 0x0002
-            SWP_NOSIZE = 0x0001
-            SWP_NOACTIVATE = 0x0010
             if topmost:
                 ctypes.windll.user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0,
                                                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
@@ -10149,6 +10238,8 @@ class Plugin(CW2Plugin):
         if self.backend.mode != "normal":
             return
         if self._topmost_refs > 0:
+            # 浮层（设置对话框/右键菜单）占用置顶期间无法改层级：记下，关闭浮层后补应用
+            self._layer_apply_pending = True
             return
         self._apply_layer_flags()
 
@@ -10780,20 +10871,34 @@ class Plugin(CW2Plugin):
             if self.backend:
                 self.backend._update_layer_state()
             self._apply_layer_flags()
+            # 退出特殊模式：按当前 hide.state 重算位置与 uiOpacity，避免停在贴边动画的 opacity=0
+            if self.backend:
+                self.backend.update_position()
             if self._cursor_hidden:
                 self._active_window().setCursor(Qt.ArrowCursor)
                 self._cursor_hidden = False
             self._cursor_timer.stop()
             # 等 400ms 平移动画后再恢复 mask，避免错误裁切
             QTimer.singleShot(450, self._enable_mask_and_update)
-            self._edge_hidden = False
             self._sync_hide_visibility()
             self._sync_mini_auto_hide()
+            # 主程序贴边显隐可能还在动画中：稍后再对齐一次，避免胶囊永久隐藏
+            QTimer.singleShot(600, self._sync_hide_visibility)
         else:
             if self.backend:
                 self.backend._mask_hide_refs = 0
                 self.backend._anim_optimize_active = False
                 self.backend._anim_optimize_timer.stop()
+            # 贴边隐藏动画中切进特殊模式：取消延迟 hide，避免主窗口在特殊模式下被隐藏
+            if self._hide_window_timer:
+                try:
+                    self._hide_window_timer.stop()
+                    self._hide_window_timer.deleteLater()
+                except Exception:
+                    pass
+                self._hide_window_timer = None
+            if self.backend:
+                self.backend.set_edge_hiding(False)
             # 特殊模式不缩放/不隐藏，清理迷你隐藏状态
             if self._mini_hide_timer:
                 try:
@@ -10919,6 +11024,10 @@ class Plugin(CW2Plugin):
         if self.backend:
             try:
                 self.backend.layerChanged.disconnect(self._on_layer_changed)
+            except:
+                pass
+            try:
+                self.backend.hoverFadeChanged.disconnect(self._sync_hover_fade)
             except:
                 pass
         if self.settings_backend:

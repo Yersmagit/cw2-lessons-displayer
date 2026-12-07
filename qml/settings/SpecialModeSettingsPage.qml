@@ -94,9 +94,13 @@ ColumnLayout {
         }
     }
 
-    // 撤销栈步数上限（0=关闭）；下拉给常用档，也可直接输入 0~100
+    // 撤销栈步数上限（0=关闭）；下拉给常用档，也可直接输入 0~100；投影设备无手写板，整卡禁用
     SettingCard {
         Layout.fillWidth: true
+        objectName: "undoStepsCard"
+        enabled: root.isPanel
+        opacity: root.isPanel ? 1.0 : 0.6
+        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutQuad } }
         icon.name: "ic_fluent_arrow_undo_20_regular"
         title: "最大撤销步数"
         description: "手写板撤销功能存储的步数上限，减小有助于提高性能"

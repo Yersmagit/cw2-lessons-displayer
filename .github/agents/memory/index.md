@@ -131,6 +131,21 @@
     - mask/置顶用同一实例只占一份的 `overlayHeld` + `onVisibleChanged` 配对释放，
       **不要**依赖 `open()`/`onClosed` 严格配对（重开时 `closed` 可能丢失 → `_mask_hide_refs`
       泄漏 → mask 永不恢复、全屏右键都能触发插件菜单）。断言 `_verify_shapes_qml.py` [S5]。
+29. **Windows 上「置底 → 置顶」直接 `setFlags(Top)` 不生效**：窗口 flags 已是 topmost，但原生
+    `WS_EX_TOPMOST` 仍为 false（重启插件才正常）。`_apply_layer_flags` 必须先 `setFlags(base)` 清成普通窗口
+    （必要时先 `SetWindowPos(HWND_NOTOPMOST)`）再置顶；用 `_layer_applied_top/bottom` 记录上次实际应用状态，
+    防 QML flags 绑定抢先写入 top；`_sync_window_layer` 每秒重申。验证：`GetWindowLong(GWL_EXSTYLE) & WS_EX_TOPMOST`。
+30. **贴边隐藏动画（500ms）与特殊模式**：hide.state 生效到真正 hide 之间 `edgeHiding=true`，顶栏按钮/悬停输入层
+    点击都要忽略；动画中切特殊模式必须取消延迟 hide，否则退出后胶囊可能永久隐藏。退出特殊模式后
+    `_sync_hide_visibility` 要在窗口已隐藏时恢复 show，并重算 `update_position()`（`uiOpacity`）；特殊模式
+    uiLoader 的 opacity 恒 1。断言 `_verify_bugfix.py` [9] / `_verify_shapes_qml.py` [S7]。
+31. **悬停渐隐的透明输入标志必须由 QML `flags` 绑定输出**（`lessonsBackend.mode=normal && hoverFade`）。
+    只在 Python `setFlag(Qt.WindowTransparentForInput)` 不够：`FullScreenWindow.qml` 的 flags 绑定在 mode/popupOpen/
+    图层变化时重新求值，会把不在返回值里的标志清掉 → 窗口又能被点中/抢焦点。另：`_sync_window_layer` 每秒
+    重跑 `_sync_hide_visibility + _sync_hover_fade` 自愈。断言 `_verify_shapes_qml.py` [S8]。
+32. **贴边显隐的透明残留**：快速反复切换可能留下“窗口可见但 `uiOpacity=0`”或“标记已隐藏但窗口还在”。
+    修复原则：`_sync_hide_visibility` 在 hide=false 且可见但 opacity=0 时 `update_position()`；hide=true 时强制
+    opacity=0；`_do_edge_hide` 以主程序当前 `hide.state` 为准兜底。断言 `_verify_bugfix.py` [9]。
 ## 验证手法（照抄即可）
 - 六套回归 + `_dev\_render_menu.py`（「差异采样点: 0」+ 墨量比 ≈1.000）见 `AGENTS.md §3`。
 - 像素/几何问题的"对照实验"：先正常跑一遍，再手工复现旧状态，证明断言能抓到原来的 bug（而不是碰巧通过）。

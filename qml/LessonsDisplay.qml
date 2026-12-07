@@ -82,7 +82,7 @@ Item {
         RoundButton {
             id: switchButton
             objectName: "topSwitchButton"
-            enabled: true
+            enabled: !lessonsBackend.switching && !lessonsBackend.edgeHiding
             visible: root.showTopButtons
             hoverEnabled: true
             implicitWidth: 30 * lessonsBackend.scaleFactor
@@ -644,7 +644,7 @@ Item {
             id: button1
             objectName: "topButton1"
             visible: root.showTopButtons && !root.isInteractivePanel
-            enabled: !lessonsBackend.switching  // 切换期间禁用防误操作
+            enabled: !lessonsBackend.switching && !lessonsBackend.edgeHiding  // 切换/贴边隐藏动画期间禁用防误操作
             hoverEnabled: true  // 供 tooltip 使用
             implicitWidth: 30 * lessonsBackend.scaleFactor
             implicitHeight: 30 * lessonsBackend.scaleFactor
@@ -673,7 +673,7 @@ Item {
             id: button2
             objectName: "topButton2"
             visible: root.showTopButtons && !root.isInteractivePanel
-            enabled: !lessonsBackend.switching
+            enabled: !lessonsBackend.switching && !lessonsBackend.edgeHiding
             hoverEnabled: true
             implicitWidth: 30 * lessonsBackend.scaleFactor
             implicitHeight: 30 * lessonsBackend.scaleFactor
@@ -698,7 +698,7 @@ Item {
             id: handboardButton
             objectName: "topHandboardButton"
             visible: root.showTopButtons && root.isInteractivePanel
-            enabled: !lessonsBackend.switching
+            enabled: !lessonsBackend.switching && !lessonsBackend.edgeHiding
             anchors.verticalCenter: parent.verticalCenter
 
             // 与顶栏一致（深白浅黑），避免主题灰

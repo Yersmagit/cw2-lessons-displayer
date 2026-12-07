@@ -8,10 +8,16 @@
 > 字段说明与仓库约定见 `AGENTS.md`；前端 token 见 `.github/agents/memory/design-system.md`。
 
 ## 基本信息
-- 任务类型: `bugfix`（右键菜单重复右键后 mask 失效、全屏右键误开菜单）
-- 风险等级: **low**（仅 `qml/RightClickMenu.qml`；不动后端接口）
-- 目标: 再次右键/点击空白关闭菜单后**不再立刻重开**；mask/置顶占用在重开、关闭乱序时也**严格配对释放**。
-- 上一轮（全仓注释精简）见「变更记录」2026-12-06 第二条。
+- 任务类型: `bugfix`（本轮共 5 项）
+  1. 设备类型为「投影设备或其他」时，特殊模式设置页的「最大撤销步数」禁用；
+  2. 置底状态的小组件在运行时切置顶（插件设置「始终置顶」/跟随主程序置顶）不持久，重启才生效；
+  3. 贴边隐藏动画中点击按钮切进特殊模式，退出后胶囊永久隐藏；
+  4. 快速贴边显隐后开启主程序悬停渐隐，插件悬停渐隐不降透明度、窗口可被点击抢焦点；
+  5. 快速反复贴边显隐，概率出现胶囊全透明但仍可点击（没隐藏干净）。
+- 风险等级: **medium**（`main.py` 图层/贴边显隐/悬停渐隐状态机 + QML；不动笔迹/存储）
+- 目标: 禁用态正确；图层切换立即且持久生效；贴边动画期间按钮禁点；显隐/透明度/透明输入标志始终与
+  `hide.state`/`hover_fade` 对齐，快速反复切换后也能在 1s 内自愈。
+- 上一轮（右键菜单 mask 泄漏）见「变更记录」2026-12-07 第二条。
 
 
 **风险等级判定（本仓库口径）**
@@ -21,16 +27,24 @@
   文件管理页这类会读写用户数据的模块。
 
 ## 接口契约
-- **无接口变化**：只改 `RightClickMenu.qml` 内部；`hideWidgetMask/showWidgetMask/holdTopmost/releaseTopmost`
-  仍按引用计数调用，只是菜单实例保证每个占用只释放一次。
-- 行为：菜单关闭后 300ms 内的 `openAt` 忽略（避免同一次点击关旧开新）。
+- `LessonsBackend` 新增 `edgeHiding`（bool，notify `edgeHidingChanged`）：贴边滑出动画期间为 true，QML 顶栏按钮
+  `enabled` 与悬停输入层点击均据此门控；后端 `set_edge_hiding()` 内部更新。
+- `Plugin._apply_layer_flags()`：Windows 上「置底→置顶」改为**先清成普通窗口过渡、再置顶**（否则 WS_EX_TOPMOST 不生效）；
+  用 `_layer_applied_top/bottom` 记录上次实际应用状态，即使 QML flags 绑定抢先写入 top 也能识别该转换。
+- `Plugin._sync_window_layer()` 改为**每秒重申**图层（置顶也可能被系统顶掉）；浮层占用期间不应用，关闭时补应用。
+- `_sync_hide_visibility()` 改为与主程序 `hide.state` 双向对齐：窗口已隐藏时同步 `_edge_hidden`，解除隐藏时无条件恢复
+  （仅忽略 UI 未就绪与迷你自动隐藏两种情形）；特殊模式退出时重算位置/透明度并延迟再对齐一次。
+- `qml/FullScreenWindow.qml`：特殊模式下 uiLoader 的 `opacity` 恒为 1（贴边动画可能把 `uiOpacity` 置 0）。
+- 无其他接口变化。
 
 ## 文件所有权
 | 文件/目录 | 主责Agent | 状态 |
 |---|---|---|
-| `qml/RightClickMenu.qml`（冷却 + overlay 占用配对） | Orchestrator | 完成 |
-| `_dev/_verify_shapes_qml.py`（[S5] 7 条 + 桩计数/几何属性） | Orchestrator | 完成 |
-| `TASK_STATE.md` / `docs/CHANGELOG-unreleased.md` / `.github/agents/memory/index.md` | Orchestrator | 完成 |
+| `main.py`（edgeHiding、图层两步过渡/每秒重申、贴边显隐状态机） | Orchestrator | 完成 |
+| `qml/LessonsDisplay.qml`（按钮 edgeHiding 门控）、`qml/FullScreenWindow.qml`（特殊模式 opacity） | Orchestrator | 完成 |
+| `qml/settings/SpecialModeSettingsPage.qml`（投影设备禁用撤销步数卡） | Orchestrator | 完成 |
+| `_dev/_verify_bugfix.py`（[9] 5 条 + [10] 3 条）、`_dev/_verify_shapes_qml.py`（[S6] 3 条 + [S7] 4 条） | Orchestrator | 完成 |
+| `TASK_STATE.md` / `docs/CHANGELOG-unreleased.md` / `.github/agents/memory/index.md` / `AGENTS.md` | Orchestrator | 完成 |
 
 
 > 约定：同一文件同一时间只能有一个写者；Reviewer/Explorer 永远只读。
@@ -74,21 +88,31 @@
 
 ## 测试结果
 - 命令: `python -m py_compile main.py` + 六套 `_dev/_verify_*.py`
-- 结果: 六套断言全部「FAILED: 无 —— 全部通过」；本轮只改 QML，`main.py` 未动。
-- 新增断言 `_verify_shapes_qml.py` **[S5] 7 条**：
-  - 打开时 mask/置顶各占 1 次；重复 `openAt` 不重复占（同一实例一份）；
-  - 关闭后各释放 1 次；刚关闭 300ms 内 `openAt` 被忽略（不重开、不再占）；
-  - 冷却结束后可正常重开；最终关闭后计数全部归零。
-- 已知基线问题（非本轮回归）：`_verify_shapes.py` 解释器退出时 QThread 析构崩溃（断言全 PASS 后）；
+- 结果: 六套断言全部「FAILED: 无 —— 全部通过」。
+- 新增断言：
+  - `_verify_bugfix.py` **[9] 7 条**：隐藏态与 `hide.state` 对齐（解除隐藏会 show、动画期 `edgeHiding=true` 并排定 hide、
+    特殊模式不 hide 主窗口、已隐藏不重排、退出后仍隐藏会重新排定）；快速显隐残留（可见但 opacity=0）会被重算恢复；
+    隐藏开始时 `uiOpacity` 置 0。
+  - `_verify_bugfix.py` **[10] 3 条**：置底→置顶 flags 含 top 不含 bottom；置顶前先清成普通窗口；
+    QML 抢先置顶时仍能识别“上次置底”并两步过渡。
+  - `_verify_shapes_qml.py` **[S6] 3 条**：平板撤销步数卡 enabled、投影设备 disabled、下拉仍在（仅禁用）。
+  - `_verify_shapes_qml.py` **[S7] 4 条**：正常可点、`edgeHiding=true` 时顶栏按钮全部 disabled、恢复后可点。
+  - `_verify_shapes_qml.py` **[S8] 4 条**：FullScreenWindow flags 在悬停渐隐开关时正确增删
+    `WindowTransparentForInput`（点击穿透、不抢焦点），关闭后清除。
+- 真实 Windows 探针（QWindow，非 offscreen）：`置底 → setFlags(Top)+SetWindowPos(TOPMOST)` 的 `WS_EX_TOPMOST`
+  **不生效**；「先清普通窗口再置顶」与「已置顶状态清一次再置顶」均生效（对应本轮修复）。
+- 已知基线问题（非本轮回归）：`_verify_shapes.py` 退出时 QThread 析构崩溃（断言全 PASS 后）；
   `_render_menu.py` 整窗截图阶段 polish 死循环（基线同样复现）。
-- 时间: 2026-12-06
+- 时间: 2026-12-07
 
 
 ## 截图路径（前端）
-- 无（纯注释改动，不涉及视觉）；渲染产物 MD5 与基线一致。
+- 无（本轮不改绘制）；建议真机复查：①投影设备设置页撤销卡灰显；②置底→置顶后保持；③贴边动画中按钮不可点、
+  退出白板/熄屏后胶囊显隐正确；④快速贴边显隐后开悬停渐隐，列表区透明度下降且点击穿透不抢焦点；
+  ⑤快速反复贴边显隐后胶囊要么隐藏要么正常可见，不出现“全透明可点”的残留。
 
 ## Reviewer 结论
-- 状态: 未派发（纯注释/docstring 改动，由 Orchestrator 用 AST + 去注释行比对自证）
+- 状态: 未派发（自测：六套回归 + 真实 Windows 图层探针）
 - 阻断项: 无
 - 放行条件: 六套回归断言全 PASS + 安装副本 32 个文件 MD5 一致（已满足）。
 
@@ -120,11 +144,31 @@
 - 缩略图/烘焙图分辨率 = 视口的**画布**分辨率（缩放 >1 时放大略软）；后续若要求极清晰，
   可把 `_apply_view` 的 scale 提到屏幕 DPR。
 - 文件管理页「保存 / 另存至 / 导出图片」三个选项卡仍是占位，功能未实装。
-- `v1.1.0-alpha` 之后的改动已提交（`f7ffc6d` / `dfd176a` / `31ddd4e`）但未打 tag；
-  下一版号（`1.1.1` 还是 `1.2.0`）待作者决定。
+- 后续版本号待作者决定（`v1.1.0` 已于 2026-12-06 发布）。
 
 ## 变更记录
-- 2026-12-06 · **修「再次右键胶囊后旧菜单关闭又立即重开、mask 失效、全屏右键误开菜单」**。
+- 2026-12-07 · **修「快速贴边显隐后悬停渐隐失效 / 概率残留全透明可点窗口」**。
+  ① **悬停渐隐失效**：`FullScreenWindow.qml` 的 `flags` 绑定统一输出 `WindowTransparentForInput`
+  （之前 Python setFlag 后绑定重新求值会把这个标志清掉 → 窗口仍可点、抢焦点）；`_enable/_disable_hover_input`
+  改按窗口真实 flags 重设；连接 `hoverFadeChanged → _sync_hover_fade`，并在每秒层级同步里重跑
+  `_sync_hide_visibility + _sync_hover_fade` 自愈，透明度轮询/输入层不再因快速显隐丢失。
+  ② **全透明但可点**：`_sync_hide_visibility` 在 hide.state=false 但窗口可见且 `opacity=0` 时重算
+  `update_position()`；hide=true 时强制 `uiOpacity=0`；`_do_edge_hide` 以主程序当前 `hide.state` 为准兜底隐藏；
+  显隐/悬停状态每秒同步一次。断言 [9] 新增 2 条 / [S8] 4 条。六套回归断言全 PASS；
+  `main.py`（MD5 `FA1BC849CAF51E2EEA1D4BA8F3FB901C`）已同步安装副本。**未提交 git**。
+- 2026-12-07 · **修 3 个显示/交互 bug**。
+  ① **投影设备禁用「最大撤销步数」**：`SpecialModeSettingsPage.qml` 给撤销步数 `SettingCard` 加
+  `enabled: root.isPanel`（+0.6 透明度），投影设备整卡不可操作；断言 [S6]。
+  ② **置底→置顶不持久（重启才生效）**：真实 Windows 探针证明，置底窗口直接 `setFlags(Top)+SetWindowPos(TOPMOST)`
+  时 `WS_EX_TOPMOST` 不生效（底层 z-order 覆盖）。`_apply_layer_flags` 改为「先清普通窗口过渡一次、再置顶」，
+  并用 `_layer_applied_top/bottom` 识别 QML flags 绑定抢先写入的情况；`_sync_window_layer` 改为每秒重申图层；
+  浮层期间图层变化记 pending，关闭时补应用。断言 [10]。
+  ③ **贴边隐藏动画中切特殊模式 → 胶囊永久隐藏**：新增 `LessonsBackend.edgeHiding`，滑出动画期间 QML 顶栏按钮
+  禁用、悬停输入层点击忽略；动画中切特殊模式会取消延迟 hide 且不隐藏主窗口；`_sync_hide_visibility` 改为与
+  `hide.state` 双向对齐（隐藏态同步、解除时恢复、UI 未就绪/迷你隐藏不误 show），退出特殊模式时重算位置与
+  `uiOpacity` 并在 600ms 后再对齐一次；特殊模式 uiLoader 透明度恒 1。断言 [9]/[S7]。
+  六套回归断言全 PASS；安装副本 32 个文件 MD5 一致；`main.py`（MD5 `09739491D09597B9B99F3093B38C8869`）。**未提交 git**。
+- 2026-12-07 · **修「再次右键胶囊后旧菜单关闭又立即重开、mask 失效、全屏右键误开菜单」**。
   根因：Qt 弹出窗在菜单外按下时已被系统关闭，主窗口只收到 release 并再次调用 `openAt`；
   同一 Menu 实例关闭/重开时 `onClosed` 可能丢失，`hideWidgetMask` 与 `showWidgetMask` 不能严格配对
   → `_mask_hide_refs` 泄漏，mask 永不恢复。
