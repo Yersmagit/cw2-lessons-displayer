@@ -7,7 +7,10 @@ authors = [
 ]
 readme = "README.md"
 requires-python = ">=3.9"
-dependencies = ["class-widgets-sdk"]
+# ClassWidgets SDK 由主程序提供，不要写进 dependencies：
+# cw-plugin-pack 会把 dependencies 装进插件包 libs/，导致 SDK + pydantic/click 等约 8MB 冗余，
+# 且 libs/ 会被插进 sys.path 反而可能遮蔽主程序自带的 SDK。
+dependencies = []
 
 [build-system]
 requires = ["setuptools"]

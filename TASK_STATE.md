@@ -8,16 +8,12 @@
 > 字段说明与仓库约定见 `AGENTS.md`；前端 token 见 `.github/agents/memory/design-system.md`。
 
 ## 基本信息
-- 任务类型: `bugfix`（本轮共 5 项）
-  1. 设备类型为「投影设备或其他」时，特殊模式设置页的「最大撤销步数」禁用；
-  2. 置底状态的小组件在运行时切置顶（插件设置「始终置顶」/跟随主程序置顶）不持久，重启才生效；
-  3. 贴边隐藏动画中点击按钮切进特殊模式，退出后胶囊永久隐藏；
-  4. 快速贴边显隐后开启主程序悬停渐隐，插件悬停渐隐不降透明度、窗口可被点击抢焦点；
-  5. 快速反复贴边显隐，概率出现胶囊全透明但仍可点击（没隐藏干净）。
-- 风险等级: **medium**（`main.py` 图层/贴边显隐/悬停渐隐状态机 + QML；不动笔迹/存储）
-- 目标: 禁用态正确；图层切换立即且持久生效；贴边动画期间按钮禁点；显隐/透明度/透明输入标志始终与
-  `hide.state`/`hover_fade` 对齐，快速反复切换后也能在 1s 内自愈。
-- 上一轮（右键菜单 mask 泄漏）见「变更记录」2026-12-07 第二条。
+- 任务类型: `chore`（打包/仓库清理，不改运行时代码）
+  1. `AGENTS.md`、`TASK_STATE.md` 不再打进插件包；
+  2. 审计 `libs/`：git 只保留必需的 `perfect_freehand`，阻止打包器把 SDK 依赖树写进包内 `libs/`。
+- 风险等级: **low**（只改 CI/打包配置、`.gitignore`、`pyproject.toml` 依赖声明；不影响插件运行逻辑）
+- 目标: 发布产物只含运行时文件；仓库不跟踪 `libs/` 下自动安装的第三方依赖。
+- 上一轮（悬停渐隐/贴边透明残留）见「变更记录」2026-12-07 第二条。
 
 
 **风险等级判定（本仓库口径）**
@@ -27,24 +23,19 @@
   文件管理页这类会读写用户数据的模块。
 
 ## 接口契约
-- `LessonsBackend` 新增 `edgeHiding`（bool，notify `edgeHidingChanged`）：贴边滑出动画期间为 true，QML 顶栏按钮
-  `enabled` 与悬停输入层点击均据此门控；后端 `set_edge_hiding()` 内部更新。
-- `Plugin._apply_layer_flags()`：Windows 上「置底→置顶」改为**先清成普通窗口过渡、再置顶**（否则 WS_EX_TOPMOST 不生效）；
-  用 `_layer_applied_top/bottom` 记录上次实际应用状态，即使 QML flags 绑定抢先写入 top 也能识别该转换。
-- `Plugin._sync_window_layer()` 改为**每秒重申**图层（置顶也可能被系统顶掉）；浮层占用期间不应用，关闭时补应用。
-- `_sync_hide_visibility()` 改为与主程序 `hide.state` 双向对齐：窗口已隐藏时同步 `_edge_hidden`，解除隐藏时无条件恢复
-  （仅忽略 UI 未就绪与迷你自动隐藏两种情形）；特殊模式退出时重算位置/透明度并延迟再对齐一次。
-- `qml/FullScreenWindow.qml`：特殊模式下 uiLoader 的 `opacity` 恒为 1（贴边动画可能把 `uiOpacity` 置 0）。
-- 无其他接口变化。
+- 无运行时代码/接口变化；`cwplugin.json` 与 `pyproject.toml` 版本号仍一致（`1.1.0`）。
+- 打包行为变化：CI 在 `cw-plugin-pack` 前删除 `AGENTS.md`、`TASK_STATE.md`；
+  `pyproject.toml` 的 `dependencies` 清空 → 打包器不再向包内 `libs/` 安装 ClassWidgets SDK
+  （SDK 由主程序提供；CI 仍会先显式 `pip install class-widgets-sdk` 供 `pip install -e .`）。
+- `.gitignore` 增加 `libs/ClassWidgets|bin|pydantic|click|...` 兜底规则；`libs/perfect_freehand` 仍正常跟踪。
 
 ## 文件所有权
 | 文件/目录 | 主责Agent | 状态 |
 |---|---|---|
-| `main.py`（edgeHiding、图层两步过渡/每秒重申、贴边显隐状态机） | Orchestrator | 完成 |
-| `qml/LessonsDisplay.qml`（按钮 edgeHiding 门控）、`qml/FullScreenWindow.qml`（特殊模式 opacity） | Orchestrator | 完成 |
-| `qml/settings/SpecialModeSettingsPage.qml`（投影设备禁用撤销步数卡） | Orchestrator | 完成 |
-| `_dev/_verify_bugfix.py`（[9] 5 条 + [10] 3 条）、`_dev/_verify_shapes_qml.py`（[S6] 3 条 + [S7] 4 条） | Orchestrator | 完成 |
-| `TASK_STATE.md` / `docs/CHANGELOG-unreleased.md` / `.github/agents/memory/index.md` / `AGENTS.md` | Orchestrator | 完成 |
+| `.github/workflows/release.yml`（打包前删除 AGENTS/TASK_STATE） | Orchestrator | 完成 |
+| `pyproject.toml`（`dependencies = []`，不再让 packer 把 SDK 装进 libs） | Orchestrator | 完成 |
+| `.gitignore`（libs 下自动安装的 SDK 依赖兜底忽略） | Orchestrator | 完成 |
+| `AGENTS.md` / `TASK_STATE.md` / `docs/CHANGELOG-unreleased.md` / `.github/agents/memory/index.md` | Orchestrator | 完成 |
 
 
 > 约定：同一文件同一时间只能有一个写者；Reviewer/Explorer 永远只读。
@@ -87,39 +78,29 @@
   本轮改动在其上、**尚未提交**
 
 ## 测试结果
-- 命令: `python -m py_compile main.py` + 六套 `_dev/_verify_*.py`
-- 结果: 六套断言全部「FAILED: 无 —— 全部通过」。
-- 新增断言：
-  - `_verify_bugfix.py` **[9] 7 条**：隐藏态与 `hide.state` 对齐（解除隐藏会 show、动画期 `edgeHiding=true` 并排定 hide、
-    特殊模式不 hide 主窗口、已隐藏不重排、退出后仍隐藏会重新排定）；快速显隐残留（可见但 opacity=0）会被重算恢复；
-    隐藏开始时 `uiOpacity` 置 0。
-  - `_verify_bugfix.py` **[10] 3 条**：置底→置顶 flags 含 top 不含 bottom；置顶前先清成普通窗口；
-    QML 抢先置顶时仍能识别“上次置底”并两步过渡。
-  - `_verify_shapes_qml.py` **[S6] 3 条**：平板撤销步数卡 enabled、投影设备 disabled、下拉仍在（仅禁用）。
-  - `_verify_shapes_qml.py` **[S7] 4 条**：正常可点、`edgeHiding=true` 时顶栏按钮全部 disabled、恢复后可点。
-  - `_verify_shapes_qml.py` **[S8] 4 条**：FullScreenWindow flags 在悬停渐隐开关时正确增删
-    `WindowTransparentForInput`（点击穿透、不抢焦点），关闭后清除。
-- 真实 Windows 探针（QWindow，非 offscreen）：`置底 → setFlags(Top)+SetWindowPos(TOPMOST)` 的 `WS_EX_TOPMOST`
-  **不生效**；「先清普通窗口再置顶」与「已置顶状态清一次再置顶」均生效（对应本轮修复）。
-- 已知基线问题（非本轮回归）：`_verify_shapes.py` 退出时 QThread 析构崩溃（断言全 PASS 后）；
-  `_render_menu.py` 整窗截图阶段 polish 死循环（基线同样复现）。
+- 打包模拟（按 CI 流程：只复制 `git ls-files` 到临时目录 → 执行 workflow 的删除步骤 → `python -m ClassWidgets.SDK.tools.packager`）：
+  - 产物条目 45 个，顶层只剩 `__init__.py / cwplugin.json / icon.png / libs / LICENSE / main.py / pyproject.toml / qml / README.md / .git-cliff.toml`；
+  - **不含** `AGENTS.md`、`TASK_STATE.md`、`.github/`、`previews/`、`docs/`、`_dev/`；
+  - 包内 `libs/` 只剩 `perfect_freehand` 的 5 个文件（`__init__.py`、`types.py`、`vec.py`、`py.typed`、license），
+    不再有 `ClassWidgets/`、`pydantic/`、`click/`、`bin/` 等 SDK 依赖；包大小 3.2MB → **0.23MB**。
+- `git check-ignore` 确认 `libs/perfect_freehand/__init__.py` 未被忽略，`libs/ClassWidgets|pydantic|typing_extensions.py` 等新增兜底忽略生效。
+- 本轮不改运行时代码，未跑六套回归；`python -m py_compile main.py` 仍为 0（未改 main.py）。
 - 时间: 2026-12-07
 
 
 ## 截图路径（前端）
-- 无（本轮不改绘制）；建议真机复查：①投影设备设置页撤销卡灰显；②置底→置顶后保持；③贴边动画中按钮不可点、
-  退出白板/熄屏后胶囊显隐正确；④快速贴边显隐后开悬停渐隐，列表区透明度下降且点击穿透不抢焦点；
-  ⑤快速反复贴边显隐后胶囊要么隐藏要么正常可见，不出现“全透明可点”的残留。
+- 无（本轮不改运行时代码/界面）。打包内容以「测试结果」的模拟产物清单为准。
 
 ## Reviewer 结论
-- 状态: 未派发（自测：六套回归 + 真实 Windows 图层探针）
+- 状态: 未派发（打包模拟 + `git check-ignore` 自测）
 - 阻断项: 无
-- 放行条件: 六套回归断言全 PASS + 安装副本 32 个文件 MD5 一致（已满足）。
+- 放行条件: 模拟打包产物不含 AGENTS/TASK_STATE、libs 仅 perfect_freehand（已满足）。
 
 ## 未决问题
-- `_dev/_render_menu.py` 的整窗截图阶段存在基线级的 QML polish 死循环（`LessonsDisplay.qml:74`），
-  需单独修测试桩/窗口截图流程；不影响本轮注释改动。
-- `_dev/_verify_shapes.py` 退出时的 QThread 析构崩溃是基线问题，需在测试收尾处显式停线程。
+- 本地安装副本 `plugins\com.yersmagit.lessonsdisplayer\libs\` 仍是旧包内容（含 SDK/pydantic/click 约 8MB）；
+  下次发版重新安装后会被新包替换。若现在想瘦身，可手动删除该副本 `libs/` 下除 `perfect_freehand` 外的目录。
+- `.git-cliff.toml` 目前仍会打进包（CI 后续步骤要读它）；如也要排除，可在打包前把它复制到 `$RUNNER_TEMP`
+  再删除，并把 git-cliff 的 `--config` 指向临时文件（本轮未改，避免动 CI 依赖）。
 - **稀疏快速笔迹的"折线感"（已排查，根因在输入侧）**：副本当前页每笔只有 3~19 个采样点
   （中位间距 47~177px、最长 388px）。采样点之间本来就是直线，任何重建都无法凭空补出弯曲；
   渲染忠实于 CR 曲线（顶点切线夹角 0.000°）。之所以这么稀，是**每来一个 move 就整条重画**
@@ -147,6 +128,15 @@
 - 后续版本号待作者决定（`v1.1.0` 已于 2026-12-06 发布）。
 
 ## 变更记录
+- 2026-12-07 · **打包/仓库清理：AGENTS/TASK_STATE 不进包；libs 不再塞 SDK 依赖**。
+  ① `.github/workflows/release.yml` 的打包前删除步骤新增 `rm -f AGENTS.md TASK_STATE.md`；
+  ② `pyproject.toml` 的 `dependencies` 清空（ClassWidgets SDK 由主程序提供）——之前 `cw-plugin-pack`
+  会按 dependencies 把 `class-widgets-sdk` 及其依赖（pydantic/click/typing_* 等，约 8MB）装进包内
+  `libs/`，且 `libs/` 会被 `sys.path.insert` 可能遮蔽主程序 SDK；
+  ③ `.gitignore` 增加 `libs/ClassWidgets`、`libs/pydantic*`、`libs/click*`、`libs/bin` 等兜底规则，
+  误落到仓库的打包依赖不会被提交；`libs/perfect_freehand` 仍正常跟踪。
+  验证：按 CI 流程用只含 git 跟踪文件的临时目录模拟打包 → 产物不含 AGENTS/TASK_STATE/.github/previews，
+  `libs/` 仅 `perfect_freehand`，包大小 3.2MB → **0.23MB**。**未提交 git**。
 - 2026-12-07 · **修「快速贴边显隐后悬停渐隐失效 / 概率残留全透明可点窗口」**。
   ① **悬停渐隐失效**：`FullScreenWindow.qml` 的 `flags` 绑定统一输出 `WindowTransparentForInput`
   （之前 Python setFlag 后绑定重新求值会把这个标志清掉 → 窗口仍可点、抢焦点）；`_enable/_disable_hover_input`

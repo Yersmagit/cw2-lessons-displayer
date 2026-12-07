@@ -146,6 +146,12 @@
 32. **贴边显隐的透明残留**：快速反复切换可能留下“窗口可见但 `uiOpacity=0`”或“标记已隐藏但窗口还在”。
     修复原则：`_sync_hide_visibility` 在 hide=false 且可见但 opacity=0 时 `update_position()`；hide=true 时强制
     opacity=0；`_do_edge_hide` 以主程序当前 `hide.state` 为准兜底。断言 `_verify_bugfix.py` [9]。
+33. **发布包内容**：`cw-plugin-pack` 会复制整个插件目录（只忽略它内置的少量模式，不认 `.gitignore`），
+    并把 `pyproject.toml` 的 `dependencies` 用 pip 装进包内 `libs/`。所以：
+    - 仓库文档/账本必须在 CI 打包前删除（`release.yml` 已 `rm -f AGENTS.md TASK_STATE.md`）；
+    - **不要把 ClassWidgets SDK 写进 `dependencies`**（主程序已提供；否则包内 `libs/` 会多出 SDK+pydantic/click
+      约 8MB，且 `libs/` 被 `sys.path.insert` 后可能遮蔽主程序 SDK）；`.gitignore` 对这类误落依赖有兜底忽略。
+    改打包配置后用 `git ls-files` 复制到临时目录模拟 CI 打包验证内容。
 ## 验证手法（照抄即可）
 - 六套回归 + `_dev\_render_menu.py`（「差异采样点: 0」+ 墨量比 ≈1.000）见 `AGENTS.md §3`。
 - 像素/几何问题的"对照实验"：先正常跑一遍，再手工复现旧状态，证明断言能抓到原来的 bug（而不是碰巧通过）。

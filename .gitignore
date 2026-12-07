@@ -18,6 +18,23 @@ log/
 
 # 本机开发/验证工具目录（离屏回归套件、渲染工具、桩、以及它们的产物 _dev_out/）——不入库
 _dev/
+# 兜底：cw-plugin-pack 会把 pyproject dependencies 装进 libs/（正常在临时构建目录）；
+# 若误把打包产物里的 SDK 依赖落到仓库 libs/，也不要入库（perfect_freehand 仍正常跟踪）
+libs/ClassWidgets/
+libs/bin/
+libs/annotated_types/
+libs/annotated_types-*.dist-info/
+libs/click/
+libs/click-*.dist-info/
+libs/pydantic/
+libs/pydantic-*.dist-info/
+libs/pydantic_core/
+libs/pydantic_core-*.dist-info/
+libs/typing_extensions.py
+libs/typing_extensions-*.dist-info/
+libs/typing_inspection/
+libs/typing_inspection-*.dist-info/
+libs/class_widgets_sdk-*.dist-info/
 # 兜底：万一有脚本在工作目录根上留下渲染图 / RinUI 配置残留
 _*.png
 RinUI/

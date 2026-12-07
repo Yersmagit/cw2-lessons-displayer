@@ -48,6 +48,8 @@ jobs:
           # （删掉会导致 git-cliff 回退默认格式，release 文档不符合配置模板）。
           rm -rf .github/
           rm -f .gitignore
+          # Agent 文档/任务账本只服务仓库协作，玩家不需要，也不应进插件包
+          rm -f AGENTS.md TASK_STATE.md
           echo "Removed non-packaging files"
       
       - name: Build .cwplugin package
