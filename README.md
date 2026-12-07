@@ -63,18 +63,23 @@
   单击按钮可切换模式。
 
 - 在手写板模式，顶部只有关键课程信息被展示，界面干净。
+
   <div style="text-align: center;">
   <img src="previews/ex_blackboard.png" alt="ex_blackboard" style="max-width:100%; height:auto;">
   </div>
-  <hr style="border: none; margin: 5px 0;">
+
+  <hr style="border: 0px; margin: 5px 0;">
 
   此时，顶部当前课程的位置会显示更多信息：
+
   <div style="text-align: center;">
   <img src="previews/ex_lessons_in_blackboard.png" alt="ex_lessons_in_blackboard" style="max-width:100%; height:auto;">
   </div>
-  <hr style="border: none; margin: 5px 0;">
+
+  <hr style="border: 0px; margin: 5px 0;">
 
   底部还会展示手写板工具，你可以使用他们尽情绘制：
+
   <div style="text-align: center;">
   <img src="previews/ex_handwriting_tools.png" alt="ex_handwriting_tools" style="max-width:100%; height:auto;">
   </div>
