@@ -1,0 +1,140 @@
+name: "🐛 Bug Report (English)"
+description: "Report a plugin bug (English-only form). Please search existing issues first."
+title: "[BUG] "
+type: Bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please include reproduction steps, logs and environment details so we can investigate quickly.
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: "Before submitting"
+      options:
+        - label: "I have searched existing issues and found no duplicate."
+          required: true
+        - label: "I am using the latest version (GitHub Releases or the plugin plaza)."
+          required: true
+        - label: "I restarted Class Widgets and the issue persists."
+          required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: "What happened?"
+      description: "What actually happened? Include error messages if any."
+      placeholder: "e.g. After entering whiteboard mode, the countdown on the capsule stopped updating..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: "Expected behavior"
+      description: "What did you expect to happen?"
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: "Steps to reproduce"
+      description: "List the steps needed to reproduce reliably."
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+
+  - type: input
+    id: plugin-version
+    attributes:
+      label: "Plugin version"
+      description: "e.g. 1.1.1 (see the plugin plaza or cwplugin.json)."
+      placeholder: "1.1.1"
+    validations:
+      required: true
+
+  - type: input
+    id: cw-version
+    attributes:
+      label: "Class Widgets version"
+      description: "e.g. 2.0.0."
+      placeholder: "2.0.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: "Operating system"
+      options:
+        - "Windows 10"
+        - "Windows 11"
+        - "Other Windows"
+        - "Linux"
+        - "macOS"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: device-type
+    attributes:
+      label: "Device type"
+      description: "Plugin settings → Basic → Device type"
+      options:
+        - "Interactive panel"
+        - "Projector or other"
+        - "Not sure"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: areas
+    attributes:
+      label: "Affected areas"
+      description: "Select all that apply"
+      options:
+        - label: "Capsule display (lessons, countdown, swap button, hover fade, mini mode)"
+        - label: "Plugin settings"
+        - label: "Special mode: whiteboard"
+        - label: "Special mode: blackboard"
+        - label: "Strokes, eraser, multi-touch"
+        - label: "Selection, move, scale, rotate"
+        - label: "Lines, shapes, axes"
+        - label: "Pages, data manager"
+        - label: "Install, startup, update"
+        - label: "Other"
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: "Logs and settings"
+      description: |
+        Attach the related logs (drag files here):
+        - `plugins/com.yersmagit.lessonsdisplayer/log/lessons-displayer.log`
+        - `plugins/com.yersmagit.lessonsdisplayer/settings.json` (if related to settings)
+
+        Please remove sensitive information first.
+      placeholder: "Drag the log files here"
+    validations:
+      required: false
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: "Screenshots or recordings"
+      description: "Add screenshots or a short video if possible."
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: "Additional context"
+      description: "Anything else that may help (resolution, display scaling, multiple monitors, etc.)."
+    validations:
+      required: false

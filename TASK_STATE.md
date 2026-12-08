@@ -10,8 +10,8 @@
 ## 基本信息
 - 任务类型: `chore`（GitHub issue 模板，不改运行时代码）
 - 风险等级: **low**（仅新增 `.github/ISSUE_TEMPLATE/` 下的表单文本与配置）
-- 目标: 提供 Bug / Feature 两种 issue 模板；用户进入后可在表单顶部选择「中文 / English」，
-  字段与说明均为中英双语；禁用空白 issue，引导用户走模板。
+- 目标: 提供 Bug / Feature 模板，并按语言拆成中文版 / English 版共 4 个模板；用户在选择模板时选语言，
+  进入后只看到对应语言的字段与说明。禁用空白 issue，引导用户走模板。
 - 上一轮（打包/仓库清理）见「变更记录」2026-12-07 第一条。
 
 
@@ -22,16 +22,17 @@
   文件管理页这类会读写用户数据的模块。
 
 ## 接口契约
-- 新增 `.github/ISSUE_TEMPLATE/bug_report.yml`（Bug Report）、`feature_request.yml`（Feature Request）、
-  `config.yml`（关闭空白 issue + 下载/插件广场链接）。
-- 两份表单都在 body 顶部提供 `language` 下拉（中文 / English）；其余字段 label/description/placeholder 中英双语。
-- **不使用 labels**：两份表单分别设置顶层 `type: Bug` / `type: Feature`，由 GitHub Issue Types
+- 新增 4 个单语言模板：`bug_report_zh.yml`、`bug_report_en.yml`、`feature_request_zh.yml`、
+  `feature_request_en.yml`，以及 `config.yml`（关闭空白 issue + 下载/插件广场链接）。
+- GitHub Issue Forms 是静态 YAML，不支持“下拉选择后隐藏其它字段”；因此语言选择放在模板选择界面：
+  选中文版只显示中文，选 English 版只显示英文。
+- **不使用 labels**：模板顶层分别设置 `type: Bug` / `type: Feature`，由 GitHub Issue Types
   （个人账户默认类型 Bug / Task / Feature）自动归类。
 
 ## 文件所有权
 | 文件/目录 | 主责Agent | 状态 |
 |---|---|---|
-| `.github/ISSUE_TEMPLATE/bug_report.yml`、`feature_request.yml`、`config.yml` | Orchestrator | 完成 |
+| `.github/ISSUE_TEMPLATE/bug_report_{zh,en}.yml`、`feature_request_{zh,en}.yml`、`config.yml` | Orchestrator | 完成 |
 | `AGENTS.md` / `TASK_STATE.md` / `docs/CHANGELOG-unreleased.md` | Orchestrator | 完成 |
 
 
@@ -75,12 +76,10 @@
   本轮改动在其上、**尚未提交**
 
 ## 测试结果
-- `pyyaml` 解析三份模板均通过；GitHub issue form 结构自检通过：
-  - `bug_report.yml`：14 个 body 项（markdown/input/textarea/dropdown/checkboxes），13 个唯一 id；
-  - `feature_request.yml`：9 个 body 项，8 个唯一 id；
-  - `config.yml`：`blank_issues_enabled: false` + 2 个 contact links。
-- 类型/标签核对：两份表单均无 `labels`；顶层 `type` 分别为 `Bug` / `Feature`（GitHub 个人账户
-  默认 Issue Types 为 Bug、Task、Feature，满足自动归类需求）。
+- 4 份单语言模板 + `config.yml` 全部通过 PyYAML 解析与 issue-form 结构自检：
+  - 模板 `name` 唯一；body 非空；每个非 markdown 项 id 唯一；dropdown/checkboxes 选项非空；
+  - `type` 分别为 `Bug` / `Feature`；`title` 分别为 `[BUG] ` / `[Feature] `；均无 `labels`；
+  - 中文版字段/说明/占位符全中文，English 版全英文（无语言下拉）。
 - 本轮不改运行时代码，未跑六套回归；`.github/` 在 CI 打包前会被删除，模板不会进插件包。
 - 时间: 2026-12-08
 
@@ -125,15 +124,17 @@
 - 后续版本号待作者决定（`v1.1.0` 已于 2026-12-06 发布）。
 
 ## 变更记录
-- 2026-12-08 · **新增 GitHub Issue 模板（Bug / Feature，中英双语）**。
-  - `.github/ISSUE_TEMPLATE/bug_report.yml`：语言下拉（中文/English）+ 提交前检查 + 问题/期望/复现步骤 +
+- 2026-12-08 · **新增 GitHub Issue 模板（Bug / Feature，按语言拆成 4 个单语言表单）**。
+  - `bug_report_zh.yml` / `bug_report_en.yml`：提交前检查 + 问题/期望/复现步骤 +
     插件版本/Class Widgets 版本/OS/设备类型 + 受影响功能多选 + 日志（`log/lessons-displayer.log`、`settings.json`）
-    + 截图/补充信息。
-  - `.github/ISSUE_TEMPLATE/feature_request.yml`：语言下拉 + 检查 + 使用场景/期望方案/替代方案 + 相关功能 +
-    截图/补充信息；`type: Feature` 自动归类为功能。
+    + 截图/补充信息；中文版全中文，English 版全英文。
+  - `feature_request_zh.yml` / `feature_request_en.yml`：检查 + 使用场景/期望方案/替代方案 + 相关功能 +
+    截图/补充信息。
   - `.github/ISSUE_TEMPLATE/config.yml`：禁用空白 issue，附 GitHub Releases 与插件广场入口。
-  - **两份表单都不自动加 label**：Bug/Feature 分类改由顶层 `type: Bug` / `type: Feature`（GitHub Issue Types）完成。
-  三份 YAML 已通过 PyYAML + issue-form 结构自检（唯一 id、合法 type、下拉选项非空）。**未提交 git**。
+  - **不使用 label**：靠顶层 `type: Bug` / `type: Feature`（GitHub Issue Types）自动归类；标题分别预填
+    `[BUG] ` / `[Feature] `。
+  GitHub Issue Forms 不支持按下拉选择隐藏字段，所以语言选择放在模板选择界面（选哪个模板就只显示哪种语言）。
+  5 份 YAML 已通过 PyYAML + issue-form 结构自检（name 唯一、id 唯一、type/title/选项正确、无 labels）。**未提交 git**。
 - 2026-12-07 · **打包/仓库清理：AGENTS/TASK_STATE 不进包；libs 不再塞 SDK 依赖**。
   ① `.github/workflows/release.yml` 的打包前删除步骤新增 `rm -f AGENTS.md TASK_STATE.md`；
   ② `pyproject.toml` 的 `dependencies` 清空（ClassWidgets SDK 由主程序提供）——之前 `cw-plugin-pack`
