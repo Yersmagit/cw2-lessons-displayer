@@ -1,8 +1,5 @@
 blank_issues_enabled: false
 contact_links:
-  - name: "下载最新版 / Downloads"
+  - name: "下载最新版 | Download Latest Version"
     url: "https://github.com/Yersmagit/cw2-lessons-displayer/releases"
-    about: "GitHub Releases：下载最新版插件 / Download the latest plugin release"
-  - name: "插件广场 / Plugin Plaza"
-    url: "https://plaza.cw.rinlit.cn/"
-    about: "在 Class Widgets 插件广场查看与安装 / Browse and install from the Class Widgets plugin plaza"
+    about: "提交 issue 前请先更新到最新版 | Please update to the latest version before submitting."

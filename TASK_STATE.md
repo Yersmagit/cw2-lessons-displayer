@@ -77,8 +77,10 @@
 
 ## 测试结果
 - 4 份单语言模板 + `config.yml` 全部通过 PyYAML 解析与 issue-form 结构自检：
-  - 模板 `name` 唯一；body 非空；每个非 markdown 项 id 唯一；dropdown/checkboxes 选项非空；
-  - `type` 分别为 `Bug` / `Feature`；`title` 分别为 `[BUG] ` / `[Feature] `；均无 `labels`；
+  - Bug 模板精简为 **3 个字段**（问题描述必填 + 环境可选 + 日志/截图可选）；
+  - Feature 模板精简为 **2 个字段**（需求描述必填 + 补充可选）；
+  - 模板 `name` 唯一；body 非空；id 唯一；`type` 分别为 `Bug` / `Feature`；`title` 分别为
+    `[BUG] ` / `[Feature] `；均无 `labels`；
   - 中文版字段/说明/占位符全中文，English 版全英文（无语言下拉）。
 - 本轮不改运行时代码，未跑六套回归；`.github/` 在 CI 打包前会被删除，模板不会进插件包。
 - 时间: 2026-12-08
@@ -125,16 +127,14 @@
 
 ## 变更记录
 - 2026-12-08 · **新增 GitHub Issue 模板（Bug / Feature，按语言拆成 4 个单语言表单）**。
-  - `bug_report_zh.yml` / `bug_report_en.yml`：提交前检查 + 问题/期望/复现步骤 +
-    插件版本/Class Widgets 版本/OS/设备类型 + 受影响功能多选 + 日志（`log/lessons-displayer.log`、`settings.json`）
-    + 截图/补充信息；中文版全中文，English 版全英文。
-  - `feature_request_zh.yml` / `feature_request_en.yml`：检查 + 使用场景/期望方案/替代方案 + 相关功能 +
-    截图/补充信息。
-  - `.github/ISSUE_TEMPLATE/config.yml`：禁用空白 issue，附 GitHub Releases 与插件广场入口。
+  - `bug_report_zh.yml` / `bug_report_en.yml`：只保留 3 个字段——问题描述（必填，含复现步骤/实际/期望提示）、
+    环境（可选）、日志/截图（可选）；中文版全中文，English 版全英文。
+  - `feature_request_zh.yml` / `feature_request_en.yml`：只保留 2 个字段——需求描述（必填）、补充/截图（可选）。
+  - `.github/ISSUE_TEMPLATE/config.yml`：禁用空白 issue + 最新版下载入口。
   - **不使用 label**：靠顶层 `type: Bug` / `type: Feature`（GitHub Issue Types）自动归类；标题分别预填
     `[BUG] ` / `[Feature] `。
   GitHub Issue Forms 不支持按下拉选择隐藏字段，所以语言选择放在模板选择界面（选哪个模板就只显示哪种语言）。
-  5 份 YAML 已通过 PyYAML + issue-form 结构自检（name 唯一、id 唯一、type/title/选项正确、无 labels）。**未提交 git**。
+  5 份 YAML 已通过 PyYAML + issue-form 结构自检（name/id 唯一、type/title 正确、无 labels）。**未提交 git**。
 - 2026-12-07 · **打包/仓库清理：AGENTS/TASK_STATE 不进包；libs 不再塞 SDK 依赖**。
   ① `.github/workflows/release.yml` 的打包前删除步骤新增 `rm -f AGENTS.md TASK_STATE.md`；
   ② `pyproject.toml` 的 `dependencies` 清空（ClassWidgets SDK 由主程序提供）——之前 `cw-plugin-pack`

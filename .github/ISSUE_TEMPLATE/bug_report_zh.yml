@@ -1,140 +1,35 @@
 name: "🐛 Bug 报告（中文）"
-description: "报告插件问题（全中文表单）。请先搜索是否已有同类 issue。"
+description: "问题反馈（中文）。请先确认使用最新版。"
 title: "[BUG] "
 type: Bug
 body:
-  - type: markdown
-    attributes:
-      value: |
-        感谢反馈！请把复现步骤、日志和环境写清楚，方便快速定位。
-
-  - type: checkboxes
-    id: checklist
-    attributes:
-      label: "提交前确认"
-      options:
-        - label: "我已搜索过现有 issue，没有发现重复。"
-          required: true
-        - label: "我使用的是最新版本（GitHub Releases 或插件广场）。"
-          required: true
-        - label: "我尝试过重启 Class Widgets，问题仍然存在。"
-          required: true
-
   - type: textarea
     id: what-happened
     attributes:
       label: "问题描述"
-      description: "实际发生了什么？如果有报错信息也请贴上。"
-      placeholder: "例如：打开白板模式后，课程条上的倒计时停止更新……"
-    validations:
-      required: true
-
-  - type: textarea
-    id: expected
-    attributes:
-      label: "期望结果"
-      description: "你期望它应该怎样？"
-    validations:
-      required: true
-
-  - type: textarea
-    id: reproduce
-    attributes:
-      label: "复现步骤"
-      description: "按顺序写出可稳定复现的步骤。"
+      description: "发生了什么？能稳定复现的话请写上步骤；有报错、截图或日志也请一起贴上。"
       placeholder: |
+        复现步骤：
         1. ……
         2. ……
-        3. ……
+        实际结果：……
+        期望结果：……
     validations:
       required: true
 
-  - type: input
-    id: plugin-version
+  - type: textarea
+    id: environment
     attributes:
-      label: "插件版本"
-      description: "如 1.1.1，可在插件广场或插件目录的 cwplugin.json 查看。"
-      placeholder: "1.1.1"
+      label: "环境（可选）"
+      description: "插件版本、Class Widgets 版本、系统、设备类型等，知道多少填多少。"
+      placeholder: "如：1.1.1 / 2.0.0 / Windows 11 / 交互智能平板"
     validations:
-      required: true
-
-  - type: input
-    id: cw-version
-    attributes:
-      label: "Class Widgets 版本"
-      description: "如 2.0.0。"
-      placeholder: "2.0.0"
-    validations:
-      required: true
-
-  - type: dropdown
-    id: os
-    attributes:
-      label: "操作系统"
-      options:
-        - "Windows 10"
-        - "Windows 11"
-        - "Windows 其他版本"
-        - "Linux"
-        - "macOS"
-    validations:
-      required: true
-
-  - type: dropdown
-    id: device-type
-    attributes:
-      label: "设备类型"
-      description: "插件设置 → 基本 → 设备类型"
-      options:
-        - "交互智能平板"
-        - "投影设备或其他"
-        - "不确定"
-    validations:
-      required: true
-
-  - type: checkboxes
-    id: areas
-    attributes:
-      label: "受影响的功能"
-      description: "可多选"
-      options:
-        - label: "灵动条显示（课程列表 / 倒计时 / 换课按钮 / 悬停渐隐 / 迷你模式）"
-        - label: "插件设置页"
-        - label: "特殊模式：白板"
-        - label: "特殊模式：黑板（熄屏）"
-        - label: "笔迹 / 橡皮 / 多指书写"
-        - label: "选择 / 移动 / 缩放 / 旋转"
-        - label: "直线 / 形状 / 坐标系"
-        - label: "多页 / 文件管理"
-        - label: "安装 / 启动 / 更新"
-        - label: "其他"
+      required: false
 
   - type: textarea
     id: logs
     attributes:
-      label: "日志与设置"
-      description: |
-        请附上相关日志（可直接把文件拖到这里）：
-        - `plugins/com.yersmagit.lessonsdisplayer/log/lessons-displayer.log`
-        - `plugins/com.yersmagit.lessonsdisplayer/settings.json`（如与设置有关）
-
-        提交前请删除个人敏感信息。
-      placeholder: "将日志文件拖到这里"
-    validations:
-      required: false
-
-  - type: textarea
-    id: screenshots
-    attributes:
-      label: "截图 / 录屏"
-      description: "能直观看到问题的截图或短视频（可拖拽上传）。"
-    validations:
-      required: false
-
-  - type: textarea
-    id: additional
-    attributes:
-      label: "补充信息"
-      description: "其他可能有关的信息（例如分辨率、缩放比例、是否多屏）。"
+      label: "日志 / 截图（可选）"
+      description: "可直接拖拽文件到这里。日志在 plugins/com.yersmagit.lessonsdisplayer/log/lessons-displayer.log"
     validations:
       required: false

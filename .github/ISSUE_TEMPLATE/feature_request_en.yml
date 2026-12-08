@@ -1,77 +1,21 @@
 name: "✨ Feature Request (English)"
-description: "Suggest a new feature or improvement (English-only form)."
+description: "Suggest a new feature or improvement (English)."
 title: "[Feature] "
 type: Feature
 body:
-  - type: markdown
-    attributes:
-      value: |
-        Thanks for the suggestion! Please describe the use case and expected result.
-
-  - type: checkboxes
-    id: checklist
-    attributes:
-      label: "Before submitting"
-      options:
-        - label: "I have searched existing issues and found no similar request."
-          required: true
-        - label: "I am using the latest version."
-          required: true
-
   - type: textarea
-    id: problem
+    id: request
     attributes:
-      label: "Problem or use case"
-      description: "What is inconvenient now? Why do you need this feature?"
-      placeholder: "e.g. During class I would like to..."
+      label: "What would you like?"
+      description: "Describe the use case and expected result; a sentence or two is enough."
+      placeholder: "e.g. I would like whiteboard mode to..."
     validations:
       required: true
 
   - type: textarea
-    id: solution
+    id: extra
     attributes:
-      label: "Proposed solution"
-      description: "How would you like the plugin to work?"
-    validations:
-      required: true
-
-  - type: textarea
-    id: alternatives
-    attributes:
-      label: "Alternatives considered"
-      description: "What alternatives have you considered?"
-    validations:
-      required: false
-
-  - type: checkboxes
-    id: areas
-    attributes:
-      label: "Related areas"
-      description: "Select all that apply"
-      options:
-        - label: "Capsule display (lessons, countdown, swap button, hover fade, mini mode)"
-        - label: "Plugin settings"
-        - label: "Special mode: whiteboard"
-        - label: "Special mode: blackboard"
-        - label: "Strokes, eraser, multi-touch"
-        - label: "Selection, move, scale, rotate"
-        - label: "Lines, shapes, axes"
-        - label: "Pages, data manager"
-        - label: "Install, startup, update"
-        - label: "Other"
-
-  - type: textarea
-    id: screenshots
-    attributes:
-      label: "Screenshots or mockups"
-      description: "Drag reference images or sketches here if available."
-    validations:
-      required: false
-
-  - type: textarea
-    id: additional
-    attributes:
-      label: "Additional context"
-      description: "Anything else you want to add."
+      label: "Anything else (optional)"
+      description: "Reference images, sketches, or any extra notes."
     validations:
       required: false
