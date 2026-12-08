@@ -1,0 +1,161 @@
+name: "🐛 Bug 报告 / Bug Report"
+description: "报告插件问题（中/EN）。请先搜索是否已有同类 issue。 / Report a plugin bug (中文/EN). Please search existing issues first."
+title: "[BUG] "
+type: Bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## 中文
+        感谢反馈！请在顶部选择填写语言，然后把复现步骤、日志和环境写清楚，方便快速定位。
+        用中文或 English 填写都可以。
+
+        ## English
+        Thanks for reporting! Choose your language at the top, then include reproduction steps, logs and environment details so we can investigate quickly.
+        You may write in Chinese or English.
+
+  - type: dropdown
+    id: language
+    attributes:
+      label: "填写语言 / Language"
+      description: "你打算用哪种语言填写这份 issue / Which language will you use for this issue?"
+      options:
+        - "中文"
+        - "English"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: "提交前确认 / Before submitting"
+      description: "请确认以下事项 / Please confirm:"
+      options:
+        - label: "我已搜索过现有 issue，没有发现重复。 / I have searched existing issues and found no duplicate."
+          required: true
+        - label: "我使用的是最新版本（GitHub Releases 或插件广场）。 / I am using the latest version (GitHub Releases or the plugin plaza)."
+          required: true
+        - label: "我尝试过重启 Class Widgets，问题仍然存在。 / I restarted Class Widgets and the issue persists."
+          required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: "问题描述 / What happened?"
+      description: "实际发生了什么？如果有报错信息也请贴上。 / What actually happened? Include error messages if any."
+      placeholder: |
+        中文：……
+        English: ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: "期望结果 / Expected behavior"
+      description: "你期望它应该怎样？ / What did you expect to happen?"
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: "复现步骤 / Steps to reproduce"
+      description: "按顺序写出可稳定复现的步骤。 / List the steps needed to reproduce reliably."
+      placeholder: |
+        1. ……
+        2. ……
+        3. ……
+    validations:
+      required: true
+
+  - type: input
+    id: plugin-version
+    attributes:
+      label: "插件版本 / Plugin version"
+      description: "如 1.1.1，可在插件广场或插件目录的 cwplugin.json 查看。 / e.g. 1.1.1 (see the plugin plaza or cwplugin.json)."
+      placeholder: "1.1.1"
+    validations:
+      required: true
+
+  - type: input
+    id: cw-version
+    attributes:
+      label: "Class Widgets 版本 / Class Widgets version"
+      description: "如 2.0.0。 / e.g. 2.0.0."
+      placeholder: "2.0.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: "操作系统 / OS"
+      options:
+        - "Windows 10"
+        - "Windows 11"
+        - "Windows 其他版本 / Other Windows"
+        - "Linux"
+        - "macOS"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: device-type
+    attributes:
+      label: "设备类型 / Device type"
+      description: "插件设置 → 基本 → 设备类型 / Plugin settings → Basic → Device type"
+      options:
+        - "交互智能平板 / Interactive panel"
+        - "投影设备或其他 / Projector or other"
+        - "不确定 / Not sure"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: areas
+    attributes:
+      label: "受影响的功能 / Affected areas"
+      description: "可多选 / Select all that apply"
+      options:
+        - label: "灵动条显示（课程列表 / 倒计时 / 换课按钮 / 悬停渐隐 / 迷你模式） / Capsule display (lessons, countdown, swap button, hover fade, mini mode)"
+        - label: "插件设置页 / Plugin settings"
+        - label: "特殊模式：白板 / Special mode: whiteboard"
+        - label: "特殊模式：黑板（熄屏） / Special mode: blackboard"
+        - label: "笔迹 / 橡皮 / 多指书写 / Strokes, eraser, multi-touch"
+        - label: "选择 / 移动 / 缩放 / 旋转 / Selection, move, scale, rotate"
+        - label: "直线 / 形状 / 坐标系 / Lines, shapes, axes"
+        - label: "多页 / 文件管理 / Pages, data manager"
+        - label: "安装 / 启动 / 更新 / Install, startup, update"
+        - label: "其他 / Other"
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: "日志与设置 / Logs and settings"
+      description: |
+        请附上相关日志（可直接把文件拖到这里）：
+        - `plugins/com.yersmagit.lessonsdisplayer/log/lessons-displayer.log`
+        - `plugins/com.yersmagit.lessonsdisplayer/settings.json`（如与设置有关）
+
+        提交前请删除个人敏感信息。
+        Attach the related logs (drag files here). Please remove sensitive information first.
+      placeholder: "将日志文件拖到这里 / Drag the log files here"
+    validations:
+      required: false
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: "截图 / 录屏 / Screenshots or recordings"
+      description: "能直观看到问题的截图或短视频（可拖拽上传）。 / Add screenshots or a short video if possible."
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: "补充信息 / Additional context"
+      description: "其他可能有关的信息（例如分辨率、缩放比例、是否多屏）。 / Anything else that may help (resolution, display scaling, multiple monitors, etc.)."
+    validations:
+      required: false

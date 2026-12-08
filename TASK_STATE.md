@@ -8,12 +8,11 @@
 > 字段说明与仓库约定见 `AGENTS.md`；前端 token 见 `.github/agents/memory/design-system.md`。
 
 ## 基本信息
-- 任务类型: `chore`（打包/仓库清理，不改运行时代码）
-  1. `AGENTS.md`、`TASK_STATE.md` 不再打进插件包；
-  2. 审计 `libs/`：git 只保留必需的 `perfect_freehand`，阻止打包器把 SDK 依赖树写进包内 `libs/`。
-- 风险等级: **low**（只改 CI/打包配置、`.gitignore`、`pyproject.toml` 依赖声明；不影响插件运行逻辑）
-- 目标: 发布产物只含运行时文件；仓库不跟踪 `libs/` 下自动安装的第三方依赖。
-- 上一轮（悬停渐隐/贴边透明残留）见「变更记录」2026-12-07 第二条。
+- 任务类型: `chore`（GitHub issue 模板，不改运行时代码）
+- 风险等级: **low**（仅新增 `.github/ISSUE_TEMPLATE/` 下的表单文本与配置）
+- 目标: 提供 Bug / Feature 两种 issue 模板；用户进入后可在表单顶部选择「中文 / English」，
+  字段与说明均为中英双语；禁用空白 issue，引导用户走模板。
+- 上一轮（打包/仓库清理）见「变更记录」2026-12-07 第一条。
 
 
 **风险等级判定（本仓库口径）**
@@ -23,19 +22,17 @@
   文件管理页这类会读写用户数据的模块。
 
 ## 接口契约
-- 无运行时代码/接口变化；`cwplugin.json` 与 `pyproject.toml` 版本号仍一致（`1.1.0`）。
-- 打包行为变化：CI 在 `cw-plugin-pack` 前删除 `AGENTS.md`、`TASK_STATE.md`；
-  `pyproject.toml` 的 `dependencies` 清空 → 打包器不再向包内 `libs/` 安装 ClassWidgets SDK
-  （SDK 由主程序提供；CI 仍会先显式 `pip install class-widgets-sdk` 供 `pip install -e .`）。
-- `.gitignore` 增加 `libs/ClassWidgets|bin|pydantic|click|...` 兜底规则；`libs/perfect_freehand` 仍正常跟踪。
+- 新增 `.github/ISSUE_TEMPLATE/bug_report.yml`（Bug Report）、`feature_request.yml`（Feature Request）、
+  `config.yml`（关闭空白 issue + 下载/插件广场链接）。
+- 两份表单都在 body 顶部提供 `language` 下拉（中文 / English）；其余字段 label/description/placeholder 中英双语。
+- **不使用 labels**：两份表单分别设置顶层 `type: Bug` / `type: Feature`，由 GitHub Issue Types
+  （个人账户默认类型 Bug / Task / Feature）自动归类。
 
 ## 文件所有权
 | 文件/目录 | 主责Agent | 状态 |
 |---|---|---|
-| `.github/workflows/release.yml`（打包前删除 AGENTS/TASK_STATE） | Orchestrator | 完成 |
-| `pyproject.toml`（`dependencies = []`，不再让 packer 把 SDK 装进 libs） | Orchestrator | 完成 |
-| `.gitignore`（libs 下自动安装的 SDK 依赖兜底忽略） | Orchestrator | 完成 |
-| `AGENTS.md` / `TASK_STATE.md` / `docs/CHANGELOG-unreleased.md` / `.github/agents/memory/index.md` | Orchestrator | 完成 |
+| `.github/ISSUE_TEMPLATE/bug_report.yml`、`feature_request.yml`、`config.yml` | Orchestrator | 完成 |
+| `AGENTS.md` / `TASK_STATE.md` / `docs/CHANGELOG-unreleased.md` | Orchestrator | 完成 |
 
 
 > 约定：同一文件同一时间只能有一个写者；Reviewer/Explorer 永远只读。
@@ -78,14 +75,14 @@
   本轮改动在其上、**尚未提交**
 
 ## 测试结果
-- 打包模拟（按 CI 流程：只复制 `git ls-files` 到临时目录 → 执行 workflow 的删除步骤 → `python -m ClassWidgets.SDK.tools.packager`）：
-  - 产物条目 45 个，顶层只剩 `__init__.py / cwplugin.json / icon.png / libs / LICENSE / main.py / pyproject.toml / qml / README.md / .git-cliff.toml`；
-  - **不含** `AGENTS.md`、`TASK_STATE.md`、`.github/`、`previews/`、`docs/`、`_dev/`；
-  - 包内 `libs/` 只剩 `perfect_freehand` 的 5 个文件（`__init__.py`、`types.py`、`vec.py`、`py.typed`、license），
-    不再有 `ClassWidgets/`、`pydantic/`、`click/`、`bin/` 等 SDK 依赖；包大小 3.2MB → **0.23MB**。
-- `git check-ignore` 确认 `libs/perfect_freehand/__init__.py` 未被忽略，`libs/ClassWidgets|pydantic|typing_extensions.py` 等新增兜底忽略生效。
-- 本轮不改运行时代码，未跑六套回归；`python -m py_compile main.py` 仍为 0（未改 main.py）。
-- 时间: 2026-12-07
+- `pyyaml` 解析三份模板均通过；GitHub issue form 结构自检通过：
+  - `bug_report.yml`：14 个 body 项（markdown/input/textarea/dropdown/checkboxes），13 个唯一 id；
+  - `feature_request.yml`：9 个 body 项，8 个唯一 id；
+  - `config.yml`：`blank_issues_enabled: false` + 2 个 contact links。
+- 类型/标签核对：两份表单均无 `labels`；顶层 `type` 分别为 `Bug` / `Feature`（GitHub 个人账户
+  默认 Issue Types 为 Bug、Task、Feature，满足自动归类需求）。
+- 本轮不改运行时代码，未跑六套回归；`.github/` 在 CI 打包前会被删除，模板不会进插件包。
+- 时间: 2026-12-08
 
 
 ## 截图路径（前端）
@@ -128,6 +125,15 @@
 - 后续版本号待作者决定（`v1.1.0` 已于 2026-12-06 发布）。
 
 ## 变更记录
+- 2026-12-08 · **新增 GitHub Issue 模板（Bug / Feature，中英双语）**。
+  - `.github/ISSUE_TEMPLATE/bug_report.yml`：语言下拉（中文/English）+ 提交前检查 + 问题/期望/复现步骤 +
+    插件版本/Class Widgets 版本/OS/设备类型 + 受影响功能多选 + 日志（`log/lessons-displayer.log`、`settings.json`）
+    + 截图/补充信息。
+  - `.github/ISSUE_TEMPLATE/feature_request.yml`：语言下拉 + 检查 + 使用场景/期望方案/替代方案 + 相关功能 +
+    截图/补充信息；`type: Feature` 自动归类为功能。
+  - `.github/ISSUE_TEMPLATE/config.yml`：禁用空白 issue，附 GitHub Releases 与插件广场入口。
+  - **两份表单都不自动加 label**：Bug/Feature 分类改由顶层 `type: Bug` / `type: Feature`（GitHub Issue Types）完成。
+  三份 YAML 已通过 PyYAML + issue-form 结构自检（唯一 id、合法 type、下拉选项非空）。**未提交 git**。
 - 2026-12-07 · **打包/仓库清理：AGENTS/TASK_STATE 不进包；libs 不再塞 SDK 依赖**。
   ① `.github/workflows/release.yml` 的打包前删除步骤新增 `rm -f AGENTS.md TASK_STATE.md`；
   ② `pyproject.toml` 的 `dependencies` 清空（ClassWidgets SDK 由主程序提供）——之前 `cw-plugin-pack`

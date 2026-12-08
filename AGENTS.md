@@ -20,6 +20,7 @@
   （`LessonsBackend.edgeHiding` + `main.py` 显隐/悬停状态机 + `qml/LessonsDisplay.qml` +
   `qml/FullScreenWindow.qml`）；另有打包/仓库清理（`release.yml` 排除 AGENTS/TASK_STATE、
   `pyproject.toml` 不再把 SDK 写进 dependencies、`.gitignore` 兜底 libs 自动依赖），
+  以及新增 GitHub issue 模板（`.github/ISSUE_TEMPLATE/`，Bug/Feature 中英双语），
   以及账本/文档自身——`git status` 应见这些项；
   改动由仓库作者自行提交，Agent 不执行 commit/push/tag（用户明确要求发版时除外，见 §9）。
   `docs/CHANGELOG-unreleased.md` 是「`v1.1.0-alpha` → 现在」全部未发布改动的可读摘要。
@@ -41,6 +42,7 @@
 | `libs/perfect_freehand/` | vendored 依赖（手写笔迹仿真）：`main.py` 里 `sys.path.insert(..., "libs")` + `from perfect_freehand import get_stroke`，失败回退 `_HAS_PERFECT_FREEHAND=False` | **已入库跟踪**（`f7ffc6d` 加入），许可见同目录 `PERFECT_FREEHAND_LICENSE.txt`；`pyproject.toml` 的 `dependencies` 只放**第三方且需要随包分发**的库，**ClassWidgets SDK 由主程序提供、不要写进去**（否则 `cw-plugin-pack` 会把 SDK/pydantic/click 等装进包内 `libs/`，约 8MB 且可能遮蔽主程序 SDK） |
 | `RinUI/`、`.venv*/`、`__pycache__/`、`log/` | 依赖/运行产物 | gitignored |
 | `.github/agents/` | Agent 说明与长期记忆 | 见 §8 |
+| `.github/ISSUE_TEMPLATE/` | GitHub Issue 表单（Bug / Feature，中英双语 + 语言下拉） | 只改表单文案/字段；`config.yml` 关空白 issue；**不用 labels，靠顶层 `type: Bug/Feature` 自动归类** |
 | `docs/` | 未发布改动日志 | **gitignored**（本地留痕，不入库；`.gitignore` 显式忽略 `docs/CHANGELOG-unreleased.md`） |
 
 ## 3. 环境与命令
