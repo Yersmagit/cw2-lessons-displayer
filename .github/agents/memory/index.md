@@ -152,6 +152,11 @@
     - **不要把 ClassWidgets SDK 写进 `dependencies`**（主程序已提供；否则包内 `libs/` 会多出 SDK+pydantic/click
       约 8MB，且 `libs/` 被 `sys.path.insert` 后可能遮蔽主程序 SDK）；`.gitignore` 对这类误落依赖有兜底忽略。
     改打包配置后用 `git ls-files` 复制到临时目录模拟 CI 打包验证内容。
+34. **旧正式版主程序（2.0.1.0）的 PyInstaller 包没有 sqlite3**（`import sqlite3` 直接 ModuleNotFoundError）。
+    插件 `main.py` 用「先 stdlib、失败才回退」：回退目录 `libs/_sqlite3_fallback/` 内含 CPython 3.12 的
+    `sqlite3` 包、`_sqlite3.pyd.bin`、`sqlite3.dll`。扩展名必须 `.pyd.bin`，因为 `cw-plugin-pack` 默认忽略
+    `*.pyd`；回退时用 `ExtensionFileLoader` 手动加载。新版主程序有 sqlite3 时不会走回退。
+    验证方式见 `AGENTS.md §3` 的“旧版主程序”与 `_verify_bugfix.py` [11]。
 ## 验证手法（照抄即可）
 - 六套回归 + `_dev\_render_menu.py`（「差异采样点: 0」+ 墨量比 ≈1.000）见 `AGENTS.md §3`。
 - 像素/几何问题的"对照实验"：先正常跑一遍，再手工复现旧状态，证明断言能抓到原来的 bug（而不是碰巧通过）。

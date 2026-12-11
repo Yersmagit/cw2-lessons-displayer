@@ -2,11 +2,31 @@
 
 import os
 import sys
+
+# 旧版主程序（如 2.0.1.0）打包时漏了 sqlite3，先尝试运行时自带的；失败再用插件自带的回退副本。
+_LIBS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "libs")
+try:
+    import sqlite3
+except ImportError:
+    # 旧版主程序（如 2.0.1.0）打包时漏了 sqlite3，回退到插件自带副本。
+    # 注意：cw-plugin-pack 会忽略 *.pyd，所以扩展以 .pyd.bin 存放，运行时手动加载。
+    _SQLITE_FB = os.path.join(_LIBS_DIR, "_sqlite3_fallback")
+    sys.path.insert(0, _SQLITE_FB)
+    _sqlite_ext = os.path.join(_SQLITE_FB, "_sqlite3.pyd.bin")
+    if os.path.exists(_sqlite_ext):
+        import importlib.util
+        from importlib.machinery import ExtensionFileLoader
+        _loader = ExtensionFileLoader("_sqlite3", _sqlite_ext)
+        _spec = importlib.util.spec_from_loader("_sqlite3", _loader)
+        _mod = importlib.util.module_from_spec(_spec)
+        sys.modules["_sqlite3"] = _mod
+        _loader.exec_module(_mod)
+    import sqlite3
+
 import json
 import time
 import math
 import array
-import sqlite3
 import ctypes
 import darkdetect
 from loguru import logger
@@ -21,7 +41,7 @@ from PySide6.QtCore import Qt
 
 # perfect-freehand：随插件打包于 libs/，缺失时回退固定粗细描边。
 try:
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "libs"))
+    sys.path.insert(0, _LIBS_DIR)
     from perfect_freehand import get_stroke
     _HAS_PERFECT_FREEHAND = True
 except Exception:

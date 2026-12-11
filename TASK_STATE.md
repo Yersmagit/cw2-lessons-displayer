@@ -8,11 +8,11 @@
 > 字段说明与仓库约定见 `AGENTS.md`；前端 token 见 `.github/agents/memory/design-system.md`。
 
 ## 基本信息
-- 任务类型: `chore`（GitHub issue 模板，不改运行时代码）
-- 风险等级: **low**（仅新增 `.github/ISSUE_TEMPLATE/` 下的表单文本与配置）
-- 目标: 提供 Bug / Feature 模板，并按语言拆成中文版 / English 版共 4 个模板；用户在选择模板时选语言，
-  进入后只看到对应语言的字段与说明。禁用空白 issue，引导用户走模板。
-- 上一轮（打包/仓库清理）见「变更记录」2026-12-07 第一条。
+- 任务类型: `compat`（兼容旧版主程序 Class Widgets 2.0.1.0 正式版；不改业务逻辑）
+- 风险等级: **medium**（`main.py` 顶部 sqlite3 导入回退 + `libs/` 新增自带 sqlite3；不影响新版主程序）
+- 目标: 2.0.1.0 正式版（PyInstaller 打包漏了 sqlite3）也能正常加载插件并使用手写板持久化；
+  新版/开发版主程序继续优先使用运行时自带的 sqlite3。
+- 上一轮（GitHub Issue 模板）见「变更记录」2026-12-08 第一条。
 
 
 **风险等级判定（本仓库口径）**
@@ -22,18 +22,21 @@
   文件管理页这类会读写用户数据的模块。
 
 ## 接口契约
-- 新增 4 个单语言模板：`bug_report_zh.yml`、`bug_report_en.yml`、`feature_request_zh.yml`、
-  `feature_request_en.yml`，以及 `config.yml`（关闭空白 issue + 下载/插件广场链接）。
-- GitHub Issue Forms 是静态 YAML，不支持“下拉选择后隐藏其它字段”；因此语言选择放在模板选择界面：
-  选中文版只显示中文，选 English 版只显示英文。
-- **不使用 labels**：模板顶层分别设置 `type: Bug` / `type: Feature`，由 GitHub Issue Types
-  （个人账户默认类型 Bug / Task / Feature）自动归类。
+- `main.py` 顶部：先 `import sqlite3`；仅当 `ImportError` 时把 `libs/_sqlite3_fallback` 加入 `sys.path`，
+  并用 `ExtensionFileLoader` 手动加载 `_sqlite3.pyd.bin`，再 `import sqlite3`。
+- 新增 `libs/_sqlite3_fallback/`：CPython 3.12.13 的 `sqlite3` 纯 Python 包 + `_sqlite3.pyd.bin`
+  + `sqlite3.dll` + `PYTHON_LICENSE.txt` + `README.txt`。
+  **`.pyd` 改名 `.pyd.bin`** 是因为 `cw-plugin-pack` 的默认忽略规则会丢弃所有 `*.pyd`。
+- 新版主程序：`import sqlite3` 直接成功，不会启用回退，不改变原有行为；无 Python 版本/ABI 耦合到新程序。
+- 无 `@Slot`/`@Property`/QML 接口变化。
 
 ## 文件所有权
 | 文件/目录 | 主责Agent | 状态 |
 |---|---|---|
-| `.github/ISSUE_TEMPLATE/bug_report_{zh,en}.yml`、`feature_request_{zh,en}.yml`、`config.yml` | Orchestrator | 完成 |
-| `AGENTS.md` / `TASK_STATE.md` / `docs/CHANGELOG-unreleased.md` | Orchestrator | 完成 |
+| `main.py`（sqlite3 导入回退） | Orchestrator | 完成 |
+| `libs/_sqlite3_fallback/`（自带 sqlite3 运行时） | Orchestrator | 完成 |
+| `_dev/_verify_bugfix.py`（[11] 3 条兼容断言） | Orchestrator | 完成 |
+| `AGENTS.md` / `TASK_STATE.md` / `docs/CHANGELOG-unreleased.md` / `.github/agents/memory/index.md` | Orchestrator | 完成 |
 
 
 > 约定：同一文件同一时间只能有一个写者；Reviewer/Explorer 永远只读。
@@ -76,14 +79,18 @@
   本轮改动在其上、**尚未提交**
 
 ## 测试结果
-- 4 份单语言模板 + `config.yml` 全部通过 PyYAML 解析与 issue-form 结构自检：
-  - Bug 模板精简为 **3 个字段**（问题描述必填 + 环境可选 + 日志/截图可选）；
-  - Feature 模板精简为 **2 个字段**（需求描述必填 + 补充可选）；
-  - 模板 `name` 唯一；body 非空；id 唯一；`type` 分别为 `Bug` / `Feature`；`title` 分别为
-    `[BUG] ` / `[Feature] `；均无 `labels`；
-  - 中文版字段/说明/占位符全中文，English 版全英文（无语言下拉）。
-- 本轮不改运行时代码，未跑六套回归；`.github/` 在 CI 打包前会被删除，模板不会进插件包。
-- 时间: 2026-12-08
+- 六套回归：断言全部「FAILED: 无 —— 全部通过」；`py_compile` = 0。
+- 新增 `_verify_bugfix.py` **[11] 3 条**：回退目录文件齐全；`main.py` 只在 stdlib import 失败时启用回退；
+  回退 sqlite3 可导入并执行 SQL（子进程用 `.pyd.bin` + `ExtensionFileLoader` 验证）。
+- 真实旧版主程序验证（`C:\Class Widgets\Class_Widgets_2.0.1.0`，正式版 2.0.1.0）：
+  - 未加回退前：`ModuleNotFoundError: No module named 'sqlite3'`，插件加载失败。
+  - 加回退后：插件成功加载（`Loaded plugin ... v1.1.1`），进入白板模式能创建/恢复
+    `canvas_*.db` 会话并打开专用窗口，日志无相关报错。
+- 打包模拟（只含 git 跟踪文件 + 新增回退目录 → CI 删除步骤 → `cw-plugin-pack`）：
+  包体 0.23MB → **1.19MB**；`libs/` 只有 `perfect_freehand` + `_sqlite3_fallback`；
+  `_sqlite3.pyd.bin` 正常进包（无 `.pyd`）；`AGENTS.md`/`TASK_STATE.md` 仍不在包内。
+- 已知基线问题（非本轮回归）：`_verify_shapes.py` 退出时 QThread 析构崩溃（断言全 PASS 后）。
+- 时间: 2026-12-12
 
 
 ## 截图路径（前端）
@@ -95,6 +102,8 @@
 - 放行条件: 模拟打包产物不含 AGENTS/TASK_STATE、libs 仅 perfect_freehand（已满足）。
 
 ## 未决问题
+- `libs/_sqlite3_fallback/` 绑定 CPython **3.12 x64**（`_sqlite3.pyd.bin` + `sqlite3.dll`）。将来主程序若升级
+  Python 大版本（如 3.13），需要同步替换这份回退；新版主程序自带 sqlite3，不受影响。
 - 本地安装副本 `plugins\com.yersmagit.lessonsdisplayer\libs\` 仍是旧包内容（含 SDK/pydantic/click 约 8MB）；
   下次发版重新安装后会被新包替换。若现在想瘦身，可手动删除该副本 `libs/` 下除 `perfect_freehand` 外的目录。
 - `.git-cliff.toml` 目前仍会打进包（CI 后续步骤要读它）；如也要排除，可在打包前把它复制到 `$RUNNER_TEMP`
@@ -126,6 +135,13 @@
 - 后续版本号待作者决定（`v1.1.0` 已于 2026-12-06 发布）。
 
 ## 变更记录
+- 2026-12-12 · **兼容旧版主程序 2.0.1.0 正式版（其 PyInstaller 包漏打 sqlite3）**。
+  旧正式版运行插件时报 `No module named 'sqlite3'`，插件根本无法加载。现在 `main.py` 先使用运行时
+  自带 sqlite3，`ImportError` 时才启用 `libs/_sqlite3_fallback`（CPython 3.12.13 的 sqlite3 包 +
+  `_sqlite3.pyd.bin` + `sqlite3.dll`）；因为 `cw-plugin-pack` 会忽略 `*.pyd`，扩展改名 `.pyd.bin`
+  并在回退时用 `ExtensionFileLoader` 加载。新版主程序自带 sqlite3 时不会启用回退，行为不变。
+  已在 2.0.1.0 实机验证插件加载、白板会话创建/恢复；六套回归断言全 PASS；模拟打包 0.23MB → 1.19MB。
+  断言 `_verify_bugfix.py` [11]。**未提交 git**。
 - 2026-12-08 · **新增 GitHub Issue 模板（Bug / Feature，按语言拆成 4 个单语言表单）**。
   - `bug_report_zh.yml` / `bug_report_en.yml`：只保留 3 个字段——问题描述（必填，含复现步骤/实际/期望提示）、
     环境（可选）、日志/截图（可选）；中文版全中文，English 版全英文。

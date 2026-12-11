@@ -21,6 +21,7 @@
   `qml/FullScreenWindow.qml`）；另有打包/仓库清理（`release.yml` 排除 AGENTS/TASK_STATE、
   `pyproject.toml` 不再把 SDK 写进 dependencies、`.gitignore` 兜底 libs 自动依赖），
   以及新增 GitHub issue 模板（`.github/ISSUE_TEMPLATE/`，Bug/Feature 各拆中文版与 English 版共 4 个单语言表单），
+  以及兼容旧版主程序 2.0.1.0（`main.py` 的 sqlite3 导入回退 + `libs/_sqlite3_fallback/`），
   以及账本/文档自身——`git status` 应见这些项；
   改动由仓库作者自行提交，Agent 不执行 commit/push/tag（用户明确要求发版时除外，见 §9）。
   `docs/CHANGELOG-unreleased.md` 是「`v1.1.0-alpha` → 现在」全部未发布改动的可读摘要。
@@ -40,6 +41,7 @@
 | `_research_extract/` | 反编译参考（主程序内部实现） | **只读参考，不要打包/引用** |
 | `_dev/` | 本机开发工具：六套 offscreen 测试、像素渲染比对、桩模块 | **gitignored，不进安装副本** |
 | `libs/perfect_freehand/` | vendored 依赖（手写笔迹仿真）：`main.py` 里 `sys.path.insert(..., "libs")` + `from perfect_freehand import get_stroke`，失败回退 `_HAS_PERFECT_FREEHAND=False` | **已入库跟踪**（`f7ffc6d` 加入），许可见同目录 `PERFECT_FREEHAND_LICENSE.txt`；`pyproject.toml` 的 `dependencies` 只放**第三方且需要随包分发**的库，**ClassWidgets SDK 由主程序提供、不要写进去**（否则 `cw-plugin-pack` 会把 SDK/pydantic/click 等装进包内 `libs/`，约 8MB 且可能遮蔽主程序 SDK） |
+| `libs/_sqlite3_fallback/` | 旧正式版主程序（2.0.1.0）PyInstaller 包漏打 sqlite3 时的回退副本 | CPython 3.12.13 的 `sqlite3` 包 + `_sqlite3.pyd.bin` + `sqlite3.dll` + `PYTHON_LICENSE.txt`。**扩展名必须是 `.pyd.bin`**：`cw-plugin-pack` 默认忽略 `*.pyd`；`main.py` 用 `ExtensionFileLoader` 加载。新版主程序有 sqlite3 时不会启用 |
 | `RinUI/`、`.venv*/`、`__pycache__/`、`log/` | 依赖/运行产物 | gitignored |
 | `.github/agents/` | Agent 说明与长期记忆 | 见 §8 |
 | `.github/ISSUE_TEMPLATE/` | GitHub Issue 表单：Bug/Feature × 中文/English 共 4 个单语言模板 | 只改表单文案/字段；`config.yml` 关空白 issue；**不用 labels，靠顶层 `type: Bug/Feature` 自动归类** |
@@ -50,6 +52,9 @@
 - **运行/测试用主程序 venv**：`C:\Users\32852\Desktop\文件\Class-Widgets-2\.venv\Scripts\python.exe`
   （仓库里的 `.venv-1` / `.venv-2` 只用于局部试验，别当默认解释器）。
 - **安装副本**（在真实主程序里验证用）：`C:\Users\32852\Desktop\文件\Class-Widgets-2\plugins\com.yersmagit.lessonsdisplayer\`。
+- **旧版主程序**（兼容性验证）：`C:\Class Widgets\Class_Widgets_2.0.1.0\`（正式版；PyInstaller 包**没有 sqlite3**，
+  插件必须走 `libs/_sqlite3_fallback`）。验证方式：把 `main.py` + `libs/_sqlite3_fallback` 覆盖到它的
+  `plugins\com.yersmagit.lessonsdisplayer\`，启动 `Class Widgets 2.exe` 后看 `logs\` 与插件日志是否加载成功。
 - 语法检查：`python -m py_compile main.py`
 - **先切 UTF-8 控制台**（Python 输出 UTF-8，而控制台默认 936 → 中文 PASS/FAILED 行会乱码，
   看起来像测试挂了）：
@@ -232,9 +237,10 @@
 `previews/`、`settings.json`、`log/`、`__pycache__/`、`*.egg-info/`、`.github/`、`.gitignore`、
 **`AGENTS.md`、`TASK_STATE.md`**。`_dev/` / `docs/` 本身不入库，天然不进包。
 `cw-plugin-pack` 会把 `pyproject.toml` 的 `dependencies` 安装到包内 `libs/`，所以**不要把主程序自带的
-ClassWidgets SDK 写进 dependencies**；改打包配置后按 `_dev` 的方式用一个只含 git 跟踪文件的临时目录
+ClassWidgets SDK 写进 dependencies**；打包器还**默认忽略所有 `*.pyd`**（所以 sqlite 回退扩展用 `.pyd.bin`），
+`*.dll` 会正常打包。改打包配置后按 `_dev` 的方式用一个只含 git 跟踪文件的临时目录
 跑一次 `python -m ClassWidgets.SDK.tools.packager` 检查包内容（`AGENTS/TASK_STATE` 不应出现、`libs/` 只应有
-`perfect_freehand`）。
+`perfect_freehand` + `_sqlite3_fallback`）。
 
 ## 8. Agent 工作流
 
