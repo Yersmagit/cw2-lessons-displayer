@@ -8,11 +8,11 @@
 > 字段说明与仓库约定见 `AGENTS.md`；前端 token 见 `.github/agents/memory/design-system.md`。
 
 ## 基本信息
-- 任务类型: `compat`（兼容旧版主程序 Class Widgets 2.0.1.0 正式版；不改业务逻辑）
-- 风险等级: **medium**（`main.py` 顶部 sqlite3 导入回退 + `libs/` 新增自带 sqlite3；不影响新版主程序）
-- 目标: 2.0.1.0 正式版（PyInstaller 打包漏了 sqlite3）也能正常加载插件并使用手写板持久化；
-  新版/开发版主程序继续优先使用运行时自带的 sqlite3。
-- 上一轮（GitHub Issue 模板）见「变更记录」2026-12-08 第一条。
+- 任务类型: `fix`（移除胶囊条右缘 10px 内收；主程序小组件错位已修复）
+- 风险等级: **medium**（胶囊宽度/锚点/遮罩/迷你缩放都读 `uiWidth`；改动小但影响整条显示宽度）
+- 目标: 删除 `UI_RIGHT_INSET = 10`，`uiWidth` 恢复为主程序小组件总宽；三种锚点下胶囊左右缘与主程序小组件
+  对齐；隐藏位移动画、迷你 0.7 缩放、mask、右键菜单锚点均跟随 `uiWidth` 自动生效。
+- 上一轮（设置窗口显隐 + 躲全屏自动隐藏）见「变更记录」2026-12-15 第一条。
 
 
 **风险等级判定（本仓库口径）**
@@ -22,20 +22,18 @@
   文件管理页这类会读写用户数据的模块。
 
 ## 接口契约
-- `main.py` 顶部：先 `import sqlite3`；仅当 `ImportError` 时把 `libs/_sqlite3_fallback` 加入 `sys.path`，
-  并用 `ExtensionFileLoader` 手动加载 `_sqlite3.pyd.bin`，再 `import sqlite3`。
-- 新增 `libs/_sqlite3_fallback/`：CPython 3.12.13 的 `sqlite3` 纯 Python 包 + `_sqlite3.pyd.bin`
-  + `sqlite3.dll` + `PYTHON_LICENSE.txt` + `README.txt`。
-  **`.pyd` 改名 `.pyd.bin`** 是因为 `cw-plugin-pack` 的默认忽略规则会丢弃所有 `*.pyd`。
-- 新版主程序：`import sqlite3` 直接成功，不会启用回退，不改变原有行为；无 Python 版本/ABI 耦合到新程序。
-- 无 `@Slot`/`@Property`/QML 接口变化。
+- `main.py` 删除 `UI_RIGHT_INSET` 常量与注释；`LessonsBackend.uiWidth` 恢复为 `max(self._ui_width, 1)`。
+- `_ui_width` 仍是主程序小组件总宽（`_update_widgets_width` 的变更检测、`update_position` 的锚点换算不变）；
+  QML（`LessonsDisplay` / `FullScreenWindow` / `RightClickMenu` / mask / hover 输入层）全部读 `uiWidth`，
+  不再有“右缘少 10px”的派生值。
+- 三种锚点：左缘 `x` 按总宽算，右缘 = `x + uiWidth`；贴边隐藏滑出位置仍用 `_ui_width`，不受影响。
+- 无 `@Slot`/`@Property`/QML 接口变化；无数据/存储/图形变化。
 
 ## 文件所有权
 | 文件/目录 | 主责Agent | 状态 |
 |---|---|---|
-| `main.py`（sqlite3 导入回退） | Orchestrator | 完成 |
-| `libs/_sqlite3_fallback/`（自带 sqlite3 运行时） | Orchestrator | 完成 |
-| `_dev/_verify_bugfix.py`（[11] 3 条兼容断言） | Orchestrator | 完成 |
+| `main.py`（删除 `UI_RIGHT_INSET`、`uiWidth` 恢复总宽） | Orchestrator | 完成 |
+| `_dev/_verify_shapes.py`（[40] 改为断言不再内收、三种锚点右缘 = 左缘 + 总宽） | Orchestrator | 完成 |
 | `AGENTS.md` / `TASK_STATE.md` / `docs/CHANGELOG-unreleased.md` / `.github/agents/memory/index.md` | Orchestrator | 完成 |
 
 
@@ -80,17 +78,13 @@
 
 ## 测试结果
 - 六套回归：断言全部「FAILED: 无 —— 全部通过」；`py_compile` = 0。
-- 新增 `_verify_bugfix.py` **[11] 3 条**：回退目录文件齐全；`main.py` 只在 stdlib import 失败时启用回退；
-  回退 sqlite3 可导入并执行 SQL（子进程用 `.pyd.bin` + `ExtensionFileLoader` 验证）。
-- 真实旧版主程序验证（`C:\Class Widgets\Class_Widgets_2.0.1.0`，正式版 2.0.1.0）：
-  - 未加回退前：`ModuleNotFoundError: No module named 'sqlite3'`，插件加载失败。
-  - 加回退后：插件成功加载（`Loaded plugin ... v1.1.1`），进入白板模式能创建/恢复
-    `canvas_*.db` 会话并打开专用窗口，日志无相关报错。
-- 打包模拟（只含 git 跟踪文件 + 新增回退目录 → CI 删除步骤 → `cw-plugin-pack`）：
-  包体 0.23MB → **1.19MB**；`libs/` 只有 `perfect_freehand` + `_sqlite3_fallback`；
-  `_sqlite3.pyd.bin` 正常进包（无 `.pyd`）；`AGENTS.md`/`TASK_STATE.md` 仍不在包内。
-- 已知基线问题（非本轮回归）：`_verify_shapes.py` 退出时 QThread 析构崩溃（断言全 PASS 后）。
-- 时间: 2026-12-12
+  （`_verify_shapes.py` 仍在断言全 PASS 后析构退出 `-1073740791`，属既有基线问题。）
+- `_verify_shapes.py` **[40] 改为“不再内收”断言**：
+  - `[40a]` `main` 不再有 `UI_RIGHT_INSET` 常量；
+  - `[40b/40c]` `bottom_left` / `bottom_right` / `bottom_center` 三种锚点下 `uiWidth == 300`（总宽），
+    左缘 x 仍按总宽算，右缘 = 左缘 + 300（与主程序小组件对齐）。
+- 上一轮的 [9b]（设置窗口显隐）、[S8e/f/g]（flags/窗口高度内收）、[S9a/b]（设置开合通知）断言均保持通过。
+- 时间: 2026-12-16
 
 
 ## 截图路径（前端）
@@ -102,6 +96,9 @@
 - 放行条件: 模拟打包产物不含 AGENTS/TASK_STATE、libs 仅 perfect_freehand（已满足）。
 
 ## 未决问题
+- 躲全屏检查依赖主程序 `AutoHideTask.is_window_fullscreen` 目前的 **2px 容差**（一般模式窗口高度少 6px）。
+  若主程序未来改成别的判定方式（如枚举所有窗口、改容差、只看最大化），需同步复核；新版已引入
+  `_fullscreen_window` 记忆逻辑，但高度不足仍不会被判全屏。
 - `libs/_sqlite3_fallback/` 绑定 CPython **3.12 x64**（`_sqlite3.pyd.bin` + `sqlite3.dll`）。将来主程序若升级
   Python 大版本（如 3.13），需要同步替换这份回退；新版主程序自带 sqlite3，不受影响。
 - 本地安装副本 `plugins\com.yersmagit.lessonsdisplayer\libs\` 仍是旧包内容（含 SDK/pydantic/click 约 8MB）；
@@ -135,6 +132,21 @@
 - 后续版本号待作者决定（`v1.1.0` 已于 2026-12-06 发布）。
 
 ## 变更记录
+- 2026-12-16 · **移除胶囊条右缘 10px 内收**：主程序小组件错位已修复，删除 `main.py` 的 `UI_RIGHT_INSET = 10`，
+  `uiWidth` 恢复为 `max(_ui_width, 1)`（主程序总宽）；QML/遮罩/迷你缩放/右键菜单锚点均读 `uiWidth`，
+  自动跟随；三种锚点下右缘 = 左缘 + 总宽。`_verify_shapes.py` [40] 改为断言“不再内收、右缘对齐”。
+  六套回归全 PASS。**未提交 git**。
+- 2026-12-15 · **打开右键菜单/设置页不再触发主程序“窗口进入全屏时隐藏”**：`FullScreenWindow` 在一般模式
+  高度比屏幕少 6px（宽度仍满屏），使主程序 `AutoHideTask` 的 2px 容差全屏判定（前台窗口矩形盖满屏幕）
+  不再命中；右键菜单定位改用父窗口尺寸，避免贴底被裁 6px；特殊模式窗口仍为真全屏。旧正式版 2.0.1.0 实机
+  验证：`hide.fullscreen=true` 时打开设置页，前台为本插件窗口但 `is_window_fullscreen=False`，
+  `hide.state` 保持 false、胶囊不消失。断言 `_verify_shapes_qml.py` [S8g]。**未提交 git**。
+- 2026-12-15 · **一般模式设置窗口打开期间不再整窗隐藏**：胶囊隐藏时打开插件设置（含从主程序设置页打开）
+  现在会先显示 `FullScreenWindow`，胶囊只保持 `opacity=0`；设置窗口开启期间反复显隐胶囊只切换透明度、
+  窗口与设置页始终可见；悬停渐隐在设置窗口打开时停用（QML flags 同时排除透明输入，避免 `holdTopmost`
+  重算 flags 后对话框点不到）。关闭设置后恢复贴边/迷你隐藏逻辑。
+  断言：`_verify_bugfix.py` [9b] 7 条、`_verify_shapes_qml.py` [S8e/f]、[S9a/b]；并在旧正式版 2.0.1.0
+  实机跑通“隐藏状态打开→反复显隐→关闭恢复隐藏”。**未提交 git**。
 - 2026-12-12 · **兼容旧版主程序 2.0.1.0 正式版（其 PyInstaller 包漏打 sqlite3）**。
   旧正式版运行插件时报 `No module named 'sqlite3'`，插件根本无法加载。现在 `main.py` 先使用运行时
   自带 sqlite3，`ImportError` 时才启用 `libs/_sqlite3_fallback`（CPython 3.12.13 的 sqlite3 包 +

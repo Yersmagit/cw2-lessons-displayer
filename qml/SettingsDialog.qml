@@ -31,6 +31,8 @@ Dialog {
     property int currentIndex: 0
 
     function openDialog() {
+        if (typeof lessonsBackend.settingsDialogOpened === "function")
+            lessonsBackend.settingsDialogOpened()
         currentIndex = (lessonsBackend.mode === "normal") ? 0 : 1
         sidebarList.currentIndex = currentIndex  // 手动同步（不能依赖绑定）
         pageLoader.active = false
@@ -53,6 +55,8 @@ Dialog {
     onClosed: {
         lessonsBackend.showWidgetMask()
         lessonsBackend.releaseTopmost()
+        if (typeof lessonsBackend.settingsDialogClosed === "function")
+            lessonsBackend.settingsDialogClosed()
         currentIndex = 0
         sidebarList.currentIndex = 0
     }

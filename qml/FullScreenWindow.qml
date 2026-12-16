@@ -11,13 +11,18 @@ Window {
     readonly property bool normalMiniMode: lessonsBackend.mode === "normal" && lessonsBackend.miniMode
     readonly property real miniHideFactor: (root.normalMiniMode && settingsBackend.hideInMiniMode) ? 0.0 : 1.0
     readonly property real miniScaleFactor: root.normalMiniMode ? 0.7 : 1.0
+    // 一般模式高度主动少 6px：主程序 AutoHideTask 以 2px 容差判定“窗口盖满屏幕即全屏”，
+    // 否则整屏透明浮层在显示右键菜单/设置页时会触发“全屏时隐藏小组件”。
+    // 只收高度不收宽度：右键与模态遮罩仍覆盖全宽，胶囊底部至少留 14px 不会被裁。
+    readonly property int autoHideGuardInset: lessonsBackend.mode === "normal" ? 6 : 0
 
     // 特殊模式/浮层置顶；正常模式按图层策略
     flags: {
         var baseFlags = Qt.FramelessWindowHint | Qt.Tool;
         // 悬停渐隐生效时主窗口整窗透明输入（按钮点击由 HoverInputWindow 承接）。
         // 必须放在本绑定里：Python setFlag 后绑定重新求值会清掉不在返回值里的标志。
-        if (lessonsBackend.mode === "normal" && lessonsBackend.hoverFade)
+        if (lessonsBackend.mode === "normal" && lessonsBackend.hoverFade
+                && !lessonsBackend.settingsDialogOpen)
             baseFlags |= Qt.WindowTransparentForInput;
         if (lessonsBackend.mode !== "normal" || lessonsBackend.popupOpen) {
             return baseFlags | Qt.WindowStaysOnTopHint;
@@ -42,7 +47,7 @@ Window {
     x: 0
     y: 0
     width: Screen.width
-    height: Screen.height
+    height: Screen.height - root.autoHideGuardInset
 
     Rectangle {
         id: backgroundLayer

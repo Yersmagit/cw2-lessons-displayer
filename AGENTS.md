@@ -12,17 +12,13 @@
 - 组成：**后端一个文件** `main.py`（PySide6 + QML 桥接、手写笔迹存储与烘焙）+ **前端** `qml/`。
 - 能力：课程表灵动条（`LessonsDisplay.qml`）、全屏手写板（特殊模式：白板/黑板、笔/橡皮/选择/直线/形状/坐标系、多页、文件管理）。
 - 版本：`cwplugin.json.version` 与 `pyproject.toml [project].version` **两处必须一致**。
-- 当前基线：**tag `v1.1.0`（2026-12-06 发布，提交 `6bf6fe5`）**；其后作者有若干 README/文档提交。
-  当前工作区（未提交）是本轮的 5 项 bugfix：投影设备禁用「最大撤销步数」
-  （`qml/settings/SpecialModeSettingsPage.qml`）、置底→置顶切换持久化
-  （`main.py` 的 `_apply_layer_flags`/`_sync_window_layer`）、贴边隐藏动画中切特殊模式后胶囊永久隐藏、
-  快速贴边显隐后悬停渐隐失效/透明输入标志被 QML flags 重算清掉、快速反复显隐留下全透明可点残留
-  （`LessonsBackend.edgeHiding` + `main.py` 显隐/悬停状态机 + `qml/LessonsDisplay.qml` +
-  `qml/FullScreenWindow.qml`）；另有打包/仓库清理（`release.yml` 排除 AGENTS/TASK_STATE、
-  `pyproject.toml` 不再把 SDK 写进 dependencies、`.gitignore` 兜底 libs 自动依赖），
-  以及新增 GitHub issue 模板（`.github/ISSUE_TEMPLATE/`，Bug/Feature 各拆中文版与 English 版共 4 个单语言表单），
-  以及兼容旧版主程序 2.0.1.0（`main.py` 的 sqlite3 导入回退 + `libs/_sqlite3_fallback/`），
-  以及账本/文档自身——`git status` 应见这些项；
+- 当前基线：**tag `v1.1.2`（2026-12-12 发布，提交 `ad5c1fe`）**。
+  当前工作区（未提交）是本轮修复：一般模式设置窗口打开期间保持全屏窗口显示——胶囊隐藏时只把胶囊透明度
+  调到 0、不整窗 `hide()`；胶囊隐藏时从主程序设置页打开插件设置也能正常显示；设置开启期间反复显隐胶囊
+  只切换透明度；悬停渐隐/透明输入让路设置窗口（`main.py` 的 `_settings_dialog_open` 状态机 +
+  `qml/SettingsDialog.qml` + `qml/FullScreenWindow.qml`）；并且一般模式窗口高度比屏幕少 6px，
+  躲过主程序 `AutoHideTask` 的 2px 容差全屏判定，避免打开右键菜单/设置页触发“窗口进入全屏时隐藏”；
+  以及移除胶囊条右缘 10px 内收（主程序小组件错位已修复，`uiWidth` 恢复为主程序总宽）。
   改动由仓库作者自行提交，Agent 不执行 commit/push/tag（用户明确要求发版时除外，见 §9）。
   `docs/CHANGELOG-unreleased.md` 是「`v1.1.0-alpha` → 现在」全部未发布改动的可读摘要。
 
@@ -52,8 +48,9 @@
 - **运行/测试用主程序 venv**：`C:\Users\32852\Desktop\文件\Class-Widgets-2\.venv\Scripts\python.exe`
   （仓库里的 `.venv-1` / `.venv-2` 只用于局部试验，别当默认解释器）。
 - **安装副本**（在真实主程序里验证用）：`C:\Users\32852\Desktop\文件\Class-Widgets-2\plugins\com.yersmagit.lessonsdisplayer\`。
-- **旧版主程序**（兼容性验证）：`C:\Class Widgets\Class_Widgets_2.0.1.0\`（正式版；PyInstaller 包**没有 sqlite3**，
-  插件必须走 `libs/_sqlite3_fallback`）。验证方式：把 `main.py` + `libs/_sqlite3_fallback` 覆盖到它的
+- **旧版主程序**（兼容性验证）：`C:\Class Widgets\Class_Widgets_2.0.1.0\`（最新正式版）。实测 2.0.1.0 与
+  2.0.0.0 的 PyInstaller 包**都没有 sqlite3**（主程序自身不 import 它，PyInstaller 不会自动收集）；
+  插件必须走 `libs/_sqlite3_fallback`。验证方式：把 `main.py` + `libs/_sqlite3_fallback` 覆盖到它的
   `plugins\com.yersmagit.lessonsdisplayer\`，启动 `Class Widgets 2.exe` 后看 `logs\` 与插件日志是否加载成功。
 - 语法检查：`python -m py_compile main.py`
 - **先切 UTF-8 控制台**（Python 输出 UTF-8，而控制台默认 936 → 中文 PASS/FAILED 行会乱码，
@@ -132,8 +129,9 @@
    后端 `LessonsBackend.themeAccent` 由 1s 轮询 `RinConfig["theme_color"]` 推送（主程序设置页
    改色只写配置、不发信号）。断言 `_verify_shapes.py` [39] / `_verify_shapes_qml.py` [S3]。
 11. **胶囊条尺寸/描边**：
-   - 宽度 = 主程序小组件总宽 − `UI_RIGHT_INSET`（`main.py`，10px），**x 仍按总宽算** →
-     右缘左移 10px、左缘绝对位置不变（`uiWidth` 是派生值，`_ui_width` 保留主程序总宽）。
+   - 宽度 = 主程序小组件总宽（`uiWidth = max(_ui_width, 1)`），**x 也按总宽算** → 左右缘与主程序小组件对齐。
+     历史上为绕开主程序错位曾右缘内收 10px（`UI_RIGHT_INSET`），主程序修复后已于 2026-12-16 移除；
+     勿再引入右缘内收。断言 `_verify_shapes.py` [40]。
    - 描边走 `qml/CapsuleBorder.qml`（外 1px 竖直灰渐变 `#8d8d8d@0.75→#272727@0.40` +
      内 1px 对角 `borderBaseColor→透明→borderBaseColor`、不透明度 ×1.2），与主程序默认主题
      `ClassWidgets/Theme/components/Widget.qml` 一致；`borderWidth = 1 * scaleFactor`。
@@ -141,6 +139,24 @@
    ⚠️ 描边里任何 `anchors.margins` / `radius` 若算出 **NaN**（测试桩没给 `scaleFactor` /
      `widgetRadius` / `bgOpacity` 时就会），Qt Quick 布局会**死循环**（CPU 100%、窗口 show 后卡住）
      —— `_verify_shapes_qml.py` 的 `LessonsStub` 必须提供这三个真实值。
+
+12. **设置窗口与整窗显隐**：`SettingsDialog.openDialog()` 必须先调 `lessonsBackend.settingsDialogOpened()`，
+    `onClosed` 在 `showWidgetMask/releaseTopmost` 后调 `settingsDialogClosed()`；后端据此维护
+    `Plugin._settings_dialog_open`。设置窗口打开期间（一般模式）`FullScreenWindow` 禁止 `window.hide()`：
+    胶囊隐藏只把 `backend._opacity` 置 0；贴边/迷你隐藏定时器要停掉；关闭后恢复原逻辑。
+    `openSettingsDialog()` 在排队 `openDialog` 前先 show 主窗口（覆盖胶囊已隐藏时从主程序设置页打开）。
+    悬停渐隐在设置打开时必须停用，且 `FullScreenWindow` 的 flags 绑定要写成
+    `hoverFade && !settingsDialogOpen`（否则 `holdTopmost` 触发绑定重算会重新加上透明输入）。
+    改显隐逻辑后必跑 `_verify_bugfix.py` [9b] 与 `_verify_shapes_qml.py` [S8e/f]、[S9a/b]。
+
+13. **躲主程序“窗口进入全屏时隐藏”**：主程序 `AutoHideTask` 用前台窗口矩形与主屏四边容差 2px 判全屏
+    （`is_window_fullscreen`；新版还会记住被判定过的 hwnd）。插件一般模式窗口是整屏透明浮层，打开右键菜单/
+    设置页时会成为前台窗口 → 被误判全屏 → 主程序把 `hide.state` 置 true 自动隐藏胶囊。
+    **勿去掉** `FullScreenWindow.autoHideGuardInset`（normal=6）：一般模式 `height = Screen.height - 6`，
+    宽度与 (0,0) 不变，从而 `rect` 不满足“盖满屏幕”；特殊模式 inset=0 保持真全屏。右键菜单边界钳制须用
+    父窗口实际尺寸（`RightClickMenu.qml`），否则贴底菜单会被裁 6px。改这里跑 `_verify_shapes_qml.py` [S8g]，
+    并用旧正式版 `hide.fullscreen=true` 实机验证 `hide.state` 保持 false。若主程序以后修改全屏判定容差/规则，
+    需要同步复核这个 6px。
 
 ## 5. 后端约定（`main.py`）
 

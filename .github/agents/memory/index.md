@@ -116,9 +116,10 @@
     `themeAccent` 由 1s 轮询同步（主程序设置页改色只写 `RinConfig`、**不发信号**），
     配置未 init 时回退 `RinUI` 的 `DEFAULT_CONFIG["theme_color"]`（否则 Theme 单例写出
     `"transparent"`，控件会看不见）。断言 `_verify_shapes.py` [39] / `_verify_shapes_qml.py` [S3]。
-27. **胶囊条 = 主程序小组件总宽 − `UI_RIGHT_INSET`（10px），x 仍按总宽算** →
-    右缘左移 10px、左缘不动。`uiWidth` 是**派生属性**，`_ui_width` 仍是主程序总宽
-    （`_update_widgets_width` 的变更检测、`update_position` 的锚点换算都用后者）。
+27. **胶囊条 = 主程序小组件总宽**（`uiWidth = max(_ui_width, 1)`），x 与宽度都按总宽算 → 左右缘与主程序
+    小组件对齐。历史上为主程序错位曾右缘内收 10px（`UI_RIGHT_INSET`），主程序修复后已于 2026-12-16 移除；
+    勿再引入内收。`_ui_width` 是主程序总宽（`_update_widgets_width` 的变更检测、`update_position`
+    的锚点换算都用它）。
     描边走 `qml/CapsuleBorder.qml`（外 1px 灰渐变 + 内 1px 对角亮渐变，照搬主程序默认主题
     `Widget.qml`），`borderWidth = 1 * scaleFactor`。
     ⚠️ **踩过的坑**：`anchors.margins` / `radius` 若为 **NaN**（QML 测试桩没给
@@ -152,11 +153,23 @@
     - **不要把 ClassWidgets SDK 写进 `dependencies`**（主程序已提供；否则包内 `libs/` 会多出 SDK+pydantic/click
       约 8MB，且 `libs/` 被 `sys.path.insert` 后可能遮蔽主程序 SDK）；`.gitignore` 对这类误落依赖有兜底忽略。
     改打包配置后用 `git ls-files` 复制到临时目录模拟 CI 打包验证内容。
-34. **旧正式版主程序（2.0.1.0）的 PyInstaller 包没有 sqlite3**（`import sqlite3` 直接 ModuleNotFoundError）。
-    插件 `main.py` 用「先 stdlib、失败才回退」：回退目录 `libs/_sqlite3_fallback/` 内含 CPython 3.12 的
-    `sqlite3` 包、`_sqlite3.pyd.bin`、`sqlite3.dll`。扩展名必须 `.pyd.bin`，因为 `cw-plugin-pack` 默认忽略
-    `*.pyd`；回退时用 `ExtensionFileLoader` 手动加载。新版主程序有 sqlite3 时不会走回退。
-    验证方式见 `AGENTS.md §3` 的“旧版主程序”与 `_verify_bugfix.py` [11]。
+34. **打包版主程序普遍没有 sqlite3**（实测 2.0.0.0、2.0.1.0 的 PyInstaller 包都没有；主程序自身不 import
+    它，PyInstaller 不会自动收集）。插件 `main.py` 用「先 stdlib、失败才回退」：回退目录
+    `libs/_sqlite3_fallback/` 内含 CPython 3.12 的 `sqlite3` 包、`_sqlite3.pyd.bin`、`sqlite3.dll`。
+    扩展名必须 `.pyd.bin`，因为 `cw-plugin-pack` 默认忽略 `*.pyd`；回退时用 `ExtensionFileLoader` 手动加载。
+    新版主程序若是打包版同样可能没有 sqlite3；源码/开发环境自带。验证方式见 `AGENTS.md §3` 的“旧版主程序”
+    与 `_verify_bugfix.py` [11]。
+35. **设置窗口打开期间不能整窗 hide**：设置对话框挂在 `FullScreenWindow` 里，而贴边/迷你隐藏会
+    `window.hide()` 把对话框一起藏掉。`Plugin._settings_dialog_open` 打开时所有 hide 路径（`_do_edge_hide`、
+    `_do_mini_hide`、`_sync_hide_visibility`、`_sync_mini_auto_hide`）只让胶囊 `uiOpacity=0`、保持窗口显示；
+    关闭后恢复。`SettingsDialog.openDialog/onClosed` 必须通知后端；`openSettingsDialog` 先 show 再排队
+    `openDialog`。悬停渐隐与 QML flags 的 `WindowTransparentForInput` 都要排除 `settingsDialogOpen`
+    （`holdTopmost` 会重算 flags）。断言：`_verify_bugfix.py` [9b]、`_verify_shapes_qml.py` [S8e/f]/[S9a/b]。
+36. **别让整屏透明浮层被主程序当成全屏窗口**：主程序 `AutoHideTask` 在前台窗口矩形四边 2px 内盖满主屏时
+    判定“全屏”，并据此把 `hide.state` 置 true；插件 `FullScreenWindow` 一般模式是整屏透明浮层，右键菜单/
+    设置页让它成为前台就会误触发（胶囊被自动隐藏）。解法：一般模式 `height = Screen.height - 6`（宽度满屏、
+    特殊模式仍真全屏），右键菜单边界用父窗口尺寸。新版主程序还会记住被判定过的 hwnd，所以必须一开始就
+    不满足全屏条件。断言 `_verify_shapes_qml.py` [S8g]；实机用 `hide.fullscreen=true` 验证。
 ## 验证手法（照抄即可）
 - 六套回归 + `_dev\_render_menu.py`（「差异采样点: 0」+ 墨量比 ≈1.000）见 `AGENTS.md §3`。
 - 像素/几何问题的"对照实验"：先正常跑一遍，再手工复现旧状态，证明断言能抓到原来的 bug（而不是碰巧通过）。

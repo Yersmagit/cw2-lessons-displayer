@@ -101,8 +101,6 @@ class _HoverInputBackend(QObject):
 
 DEFAULT_UI_WIDTH = 100
 UI_HEIGHT = 54
-# 胶囊条右缘内收量（px）：宽度比主程序总宽窄 10px；x 仍按总宽定位 → 左缘不动。
-UI_RIGHT_INSET = 10
 
 # 默认设置；配置文件有对应项则用之，"恢复默认设置" = 删除配置文件。
 DEFAULT_SETTINGS = {
@@ -8283,6 +8281,7 @@ class LessonsBackend(QObject):
     widgetRadiusChanged = Signal()
     miniModeChanged = Signal()   # 迷你模式（QML 0.7 缩放/自动隐藏）
     hoverFadeChanged = Signal() # 悬停渐隐开关（QML 淡出/拦截列表事件）
+    settingsDialogOpenChanged = Signal()  # 设置对话框打开（悬停渐隐/透明输入须让路）
     hoverFadeFactorChanged = Signal()  # 渐隐因子（notify 驱动 QML 渐变）
     activeToolChanged = Signal()
     lineStyleChanged = Signal()    # 形状线型变化（菜单高亮/切形状工具）
@@ -9053,6 +9052,20 @@ class LessonsBackend(QObject):
             plugin_logger.debug(f"置顶失败: {e}")
 
     @Slot()
+    def settingsDialogOpened(self):
+        """QML 设置对话框打开前调用：登记状态并确保主窗口可见。"""
+        p = getattr(self, "plugin", None)
+        if p is not None and hasattr(p, "_on_settings_dialog_opened"):
+            p._on_settings_dialog_opened()
+
+    @Slot()
+    def settingsDialogClosed(self):
+        """QML 设置对话框关闭后调用：恢复贴边/迷你显隐。"""
+        p = getattr(self, "plugin", None)
+        if p is not None and hasattr(p, "_on_settings_dialog_closed"):
+            p._on_settings_dialog_closed()
+
+    @Slot()
     def releaseTopmost(self):
         """释放置顶占用；计数归零后恢复图层策略（弹窗期间变化的图层在此时补应用）。"""
         try:
@@ -9075,6 +9088,15 @@ class LessonsBackend(QObject):
     @Property(bool, notify=popupOpenChanged)
     def popupOpen(self):
         return self._popup_open
+
+    def _notify_settings_dialog_open(self):
+        self.settingsDialogOpenChanged.emit()
+
+    @Property(bool, notify=settingsDialogOpenChanged)
+    def settingsDialogOpen(self):
+        """插件设置对话框是否打开（QML flags 据此禁用透明输入）。"""
+        p = getattr(self, "plugin", None)
+        return bool(getattr(p, "_settings_dialog_open", False))
 
     @Slot(result=bool)
     def isUiAboveTaskbar(self):
@@ -9159,8 +9181,8 @@ class LessonsBackend(QObject):
 
     @Property(int, notify=widthChanged)
     def uiWidth(self):
-        # 右缘内收 UI_RIGHT_INSET，左缘由 uiX 保持不动
-        return max(self._ui_width - UI_RIGHT_INSET, 1)
+        # 胶囊宽度 = 主程序小组件总宽（主程序错位已修复，不再右缘内收）
+        return max(self._ui_width, 1)
 
     @Property(float, notify=opacityChanged)
     def uiOpacity(self):
@@ -9426,6 +9448,8 @@ class Plugin(CW2Plugin):
         self._log_handler_id = None
         # 浮层置顶引用计数：>0 时所有插件窗口置顶
         self._topmost_refs = 0
+        # 插件设置对话框打开状态：打开期间不整窗 hide，只让胶囊透明
+        self._settings_dialog_open = False
         # 浮层期间图层状态变化 → 释放置顶占用后补应用一次
         self._layer_apply_pending = False
         # 最近一次由 Python 应用成功的图层状态（用于检测“置底→置顶”的 Windows z-order 坑）
@@ -9662,6 +9686,60 @@ class Plugin(CW2Plugin):
         except Exception:
             self._do_edge_hide()
 
+    def _stop_edge_hide_timer(self):
+        if self._hide_window_timer:
+            try:
+                self._hide_window_timer.stop()
+                self._hide_window_timer.deleteLater()
+            except Exception:
+                pass
+            self._hide_window_timer = None
+
+    def _ensure_window_visible_for_settings(self):
+        """设置窗口打开期间主窗口必须可见：隐藏胶囊时只保持 opacity=0，不整窗 hide。"""
+        if not (self.window and self.backend) or self.backend.mode != "normal":
+            return
+        try:
+            if self.window.isVisible():
+                return
+            # 先按当前隐藏态对齐位置/透明度再 show；mask 由 SettingsDialog.openDialog 随后清除
+            self.backend.update_position()
+            self.window.show()
+            plugin_logger.debug("设置窗口打开：已显示插件主窗口（胶囊隐藏时仅保持透明）")
+        except Exception as e:
+            plugin_logger.debug(f"设置窗口打开时显示主窗口失败: {e}")
+
+    def _on_settings_dialog_opened(self):
+        """一般模式设置窗口打开：忽略胶囊隐藏态，确保主窗口可见并禁用悬停渐隐。"""
+        self._settings_dialog_open = True
+        self._notify_settings_dialog_open_state()
+        self._stop_edge_hide_timer()
+        self._sync_hover_fade()
+        self._ensure_window_visible_for_settings()
+        self._sync_hide_visibility()
+        self._sync_mini_auto_hide()
+
+    def _on_settings_dialog_closed(self):
+        """设置窗口关闭：恢复常规贴边/迷你显隐逻辑。"""
+        self._settings_dialog_open = False
+        self._notify_settings_dialog_open_state()
+        if not (self.window and self.backend):
+            return
+        if self.backend.mode != "normal":
+            self._sync_hover_fade()
+            return
+        self._sync_hide_visibility()
+        self._sync_mini_auto_hide()
+        self._sync_hover_fade()
+
+    def _notify_settings_dialog_open_state(self):
+        b = getattr(self, "backend", None)
+        if b is not None and hasattr(b, "_notify_settings_dialog_open"):
+            try:
+                b._notify_settings_dialog_open()
+            except Exception:
+                pass
+
     def _sync_hide_visibility(self):
         """贴边隐藏时真正 hide 主窗口，解除时恢复；状态始终与主程序 hide.state 对齐。"""
         if not self.window or not self.backend or not self._configs:
@@ -9677,6 +9755,13 @@ class Plugin(CW2Plugin):
             if hide:
                 if self.backend and self.backend._opacity > 0.01:
                     self.backend.set_ui_opacity(0)
+                if getattr(self, "_settings_dialog_open", False):
+                    # 设置窗口打开：只让胶囊透明，主窗口必须始终保持显示
+                    self._stop_edge_hide_timer()
+                    self._edge_hidden = True
+                    self.backend.set_edge_hiding(False)
+                    self._ensure_window_visible_for_settings()
+                    return
                 if not self.window.isVisible():
                     # 窗口已隐藏：状态对齐即可（无需再排隐藏）
                     self._edge_hidden = True
@@ -9689,15 +9774,15 @@ class Plugin(CW2Plugin):
                     # 特殊模式退出等场景：已标记隐藏但窗口还在，重新排一次隐藏
                     self._start_edge_hide_timer()
             else:
-                if self._hide_window_timer:
-                    try:
-                        self._hide_window_timer.stop()
-                        self._hide_window_timer.deleteLater()
-                    except Exception:
-                        pass
-                    self._hide_window_timer = None
+                self._stop_edge_hide_timer()
                 self._edge_hidden = False
                 self.backend.set_edge_hiding(False)
+                if getattr(self, "_settings_dialog_open", False):
+                    self._ensure_window_visible_for_settings()
+                    if self.window.isVisible() and self.backend._opacity <= 0.01:
+                        self.backend.update_position()
+                    self._sync_hover_fade()
+                    return
                 if self.window.isVisible():
                     # 可见但透明度停在隐藏态（快速隐藏/显示残留）：按当前 hide.state 重算
                     if self.backend._opacity <= 0.01:
@@ -9729,6 +9814,17 @@ class Plugin(CW2Plugin):
                     hide_state = bool(self._configs.interactions.hide.state)
             except Exception:
                 pass
+            if getattr(self, "_settings_dialog_open", False):
+                # 设置窗口打开：不整窗 hide；隐藏时保持胶囊透明，显示时恢复透明度
+                self._edge_hidden = bool(hide_state)
+                if hide_state:
+                    self.backend.set_ui_opacity(0)
+                else:
+                    self.backend.update_position()
+                self.backend.set_edge_hiding(False)
+                self._ensure_window_visible_for_settings()
+                self._sync_hover_fade()
+                return
             if hide_state and self.window.isVisible():
                 self._edge_hidden = True
                 self.backend.set_ui_opacity(0)
@@ -9756,6 +9852,19 @@ class Plugin(CW2Plugin):
             if not self.window or not self.backend:
                 return
             if self.backend.mode != "normal":
+                return
+            if getattr(self, "_settings_dialog_open", False):
+                # 设置窗口打开：不隐藏主窗口；胶囊透明度由 QML miniHideFactor 控制
+                if self._mini_hide_timer:
+                    try:
+                        self._mini_hide_timer.stop()
+                        self._mini_hide_timer.deleteLater()
+                    except Exception:
+                        pass
+                    self._mini_hide_timer = None
+                if self._mini_hidden:
+                    self._mini_hidden = False
+                    self._ensure_window_visible_for_settings()
                 return
             if self._edge_hidden:
                 # 贴边隐藏优先，不叠加迷你状态
@@ -9805,6 +9914,11 @@ class Plugin(CW2Plugin):
         try:
             self._mini_hide_timer = None
             if self.window and not self._edge_hidden and self._should_mini_auto_hide():
+                if getattr(self, "_settings_dialog_open", False):
+                    self._mini_hidden = False
+                    self._ensure_window_visible_for_settings()
+                    self._sync_hover_fade()
+                    return
                 self._mini_hidden = True
                 if self.window.isVisible():
                     self.window.hide()
@@ -9818,6 +9932,9 @@ class Plugin(CW2Plugin):
         """悬停渐隐生效条件：开关开、一般模式、可见、未贴边/迷你隐藏。"""
         try:
             if not (self.window and self.backend):
+                return False
+            if getattr(self, "_settings_dialog_open", False):
+                # 设置窗口打开时整窗透明输入会让对话框点不到
                 return False
             if self.backend.mode != "normal":
                 return False
@@ -10987,6 +11104,8 @@ class Plugin(CW2Plugin):
             if dlg is None:
                 plugin_logger.debug("设置对话框未找到（窗口未就绪）")
                 return
+            # 胶囊隐藏时主窗口已 hide；先显示主窗口，QML 随后打开对话框
+            self._ensure_window_visible_for_settings()
             QMetaObject.invokeMethod(dlg, "openDialog", Qt.QueuedConnection)
         except Exception as e:
             plugin_logger.debug(f"打开设置对话框失败: {e}")

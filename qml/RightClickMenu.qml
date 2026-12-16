@@ -115,8 +115,10 @@ Menu {
         var mw = root.width > 0 ? root.width : (root.implicitWidth > 0 ? root.implicitWidth : 80)
         var mh = root.height > 0 ? root.height : (root.implicitHeight > 0 ? root.implicitHeight : 44)
 
-        var sW = Screen.width
-        var sH = Screen.height
+        // 用父窗口实际尺寸（一般模式比屏幕少 6px，见 FullScreenWindow.autoHideGuardInset），
+        // 否则菜单贴底时会被窗口裁掉 6px。
+        var sW = root.parent && root.parent.width > 0 ? root.parent.width : Screen.width
+        var sH = root.parent && root.parent.height > 0 ? root.parent.height : Screen.height
         if (targetX < 0) targetX = 0
         if (targetX + mw > sW) targetX = Math.max(0, sW - mw)
         if (targetY < 0) targetY = 0
